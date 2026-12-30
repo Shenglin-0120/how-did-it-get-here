@@ -1,0 +1,11 @@
+# Restrict the build context to sources used by the images.
+**
+!docker/entrypoint_world.sh
+!gethere/**/*.py
+!native/Makefile
+!native/*.c
+!native/*.h
+!sandbox_kit/SANDBOX_GUIDE.md
+!sandbox_kit/python/gethere_client.py
+!sandbox_kit/rust_template/Cargo.toml
+!sandbox_kit/rust_template/src/main.rs

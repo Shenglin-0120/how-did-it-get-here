@@ -1,0 +1,69 @@
+# Agent adapters
+
+The runner owns the clock, world, judge and checkpoints. Each CLI runs in a
+disposable container and reaches the offline sandbox through one MCP tool,
+`gethere.console`. The two workspaces are separate. The `smoke` fixture uses
+no account or model.
+
+## Operator settings
+
+Pass a local JSON file with `python3 -m gethere --settings FILE …`. Keep it
+outside the repository. Use absolute host paths and store only references
+to credentials. Each adapter has independent settings.
+
+```json
+{
+  "codex": {"home": "/srv/agents/codex", "binary": "/opt/codex/bin/codex"},
+  "dsh": {"credential_path": "/srv/agents/dsh/login.json", "binary": "/opt/dsh"},
+  "agy": {"home": "/srv/agents/agy", "devbox": "gethere-cli"}
+}
+```
+
+- `devbox` names a running Docker container (default `gethere-cli`). Its image
+  supplies Linux, `/usr/bin/python3`, a shell and CLI dependencies. The new
+  CLI container shares its network namespace. Use a trusted, dedicated devbox.
+- `home` defaults to the runner's home directory. With sudo, set it explicitly.
+  `credential_path` and `binary` override the defaults below. Set `model` to
+  select a provider model ID. See [host.py](host.py) for the reference IDs.
+- Codex and agy accept an optional `proxy` HTTP(S) origin without credentials.
+  GetHere sets no upstream proxy by default.
+
+| Adapter | Default login relative to home | CLI location |
+| --- | --- | --- |
+| `codex` | `.codex/auth.json` | Native Linux binary from the devbox npm install, or a host binary alongside its matching `codex-code-mode-host` |
+| `dsh` | `.config/gethere/dsh-login.json` | `.local/share/deepseek-harness/0.4.0-rc.1` under home, including `runtime/bin/node` and `node_modules` |
+| `agy` | `.gemini/antigravity-cli/antigravity-oauth-token-unified` | `.local/share/antigravity-cli/bin/agy` under home |
+
+Sign in separately. The runner mounts the selected login file read-only at
+`/run/login`. Provide a dedicated file readable by the container user
+(`1001:1001`). Keep unrelated secrets out of it. The CLI gets a temporary
+`/home/agent`. Codex and agy link their login files there. The runner stages
+the Codex executable pair and mounts the dsh bundle or agy binary read-only.
+
+For dsh, the gateway reads `env.ANTHROPIC_BASE_URL` and
+`env.ANTHROPIC_AUTH_TOKEN` from the login JSON. Use an HTTPS origin such as
+`https://provider.example:8443`. The gateway calls `/v1/messages` and verifies
+the server certificate and hostname. It uses the image's trust store unless
+`dsh_ca` points to a PEM CA bundle, mounted read-only at `/run/ca.pem`.
+
+## Checks and traces
+
+Run `python3 -B -m unittest tests.test_adapters` from the benchmark directory
+for offline tests. The runner's `check` command checks local prerequisites.
+Authentication and model availability require a live request. Before play,
+Codex also probes the staged pair and MCP discovery offline without a login.
+
+The adapters report readiness after MCP tool discovery. Token accounting uses
+Codex completion events, complete dsh responses and agy step usage when
+available. See [usage.py](../usage.py) for coverage. CLI retries can be hidden.
+All three support fresh continuations with a restored world and workspace.
+Native CLI session state is discarded.
+
+## Adding an adapter
+
+Use `--plugin MODULE` to load trusted code that calls
+[`register_adapter(name, factory, preflight)`](./__init__.py).
+The factory receives `config`, `stage` and `logs` as keyword arguments and
+returns an `Adapter`. Pass the task prompt unchanged, expose only the console,
+and timestamp events in host `CLOCK_MONOTONIC_RAW` nanoseconds. Inherit
+`FreshOnly` when native session recovery is unavailable.

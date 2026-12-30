@@ -1,0 +1,2512 @@
+{
+  "summary": {
+    "total_advancements": 127,
+    "hard_edges_count": 38,
+    "soft_edges_count": 102,
+    "tabs": {
+      "adventure": {
+        "count": 48,
+        "display_leaves": 34,
+        "tasks": 33,
+        "goals": 4,
+        "challenges": 11
+      },
+      "end": {
+        "count": 9,
+        "display_leaves": 5,
+        "tasks": 4,
+        "goals": 4,
+        "challenges": 1
+      },
+      "husbandry": {
+        "count": 31,
+        "display_leaves": 17,
+        "tasks": 25,
+        "goals": 0,
+        "challenges": 6
+      },
+      "nether": {
+        "count": 23,
+        "display_leaves": 10,
+        "tasks": 15,
+        "goals": 1,
+        "challenges": 7
+      },
+      "story": {
+        "count": 16,
+        "display_leaves": 5,
+        "tasks": 15,
+        "goals": 1,
+        "challenges": 0
+      }
+    }
+  },
+  "nodes": {
+    "minecraft:adventure/adventuring_time": {
+      "id": "minecraft:adventure/adventuring_time",
+      "tab": "adventure",
+      "title_en": "Adventuring Time",
+      "frame": "challenge",
+      "hidden": false,
+      "announce_to_chat": true,
+      "display_parent": "minecraft:adventure/sleep_in_bed",
+      "hard_prereqs": [],
+      "soft_prereqs": [
+        "minecraft:adventure/sleep_in_bed"
+      ],
+      "criteria_count": 57,
+      "criteria": [
+        "minecraft:badlands",
+        "minecraft:bamboo_jungle",
+        "minecraft:beach",
+        "minecraft:birch_forest",
+        "minecraft:cherry_grove",
+        "minecraft:cold_ocean",
+        "minecraft:dappled_forest",
+        "minecraft:dark_forest",
+        "minecraft:deep_cold_ocean",
+        "minecraft:deep_dark",
+        "minecraft:deep_frozen_ocean",
+        "minecraft:deep_lukewarm_ocean",
+        "minecraft:deep_ocean",
+        "minecraft:desert",
+        "minecraft:dripstone_caves",
+        "minecraft:eroded_badlands",
+        "minecraft:flower_forest",
+        "minecraft:forest",
+        "minecraft:frozen_ocean",
+        "minecraft:frozen_peaks",
+        "minecraft:frozen_river",
+        "minecraft:grove",
+        "minecraft:ice_caves",
+        "minecraft:ice_spikes",
+        "minecraft:jagged_peaks",
+        "minecraft:jungle",
+        "minecraft:lukewarm_ocean",
+        "minecraft:lush_caves",
+        "minecraft:mangrove_swamp",
+        "minecraft:meadow",
+        "minecraft:mushroom_fields",
+        "minecraft:ocean",
+        "minecraft:old_growth_birch_forest",
+        "minecraft:old_growth_pine_taiga",
+        "minecraft:old_growth_spruce_taiga",
+        "minecraft:pale_garden",
+        "minecraft:plains",
+        "minecraft:river",
+        "minecraft:savanna",
+        "minecraft:savanna_plateau",
+        "minecraft:snowy_beach",
+        "minecraft:snowy_plains",
+        "minecraft:snowy_slopes",
+        "minecraft:snowy_taiga",
+        "minecraft:sparse_jungle",
+        "minecraft:stony_peaks",
+        "minecraft:stony_shore",
+        "minecraft:sulfur_caves",
+        "minecraft:sunflower_plains",
+        "minecraft:swamp",
+        "minecraft:taiga",
+        "minecraft:warm_ocean",
+        "minecraft:windswept_forest",
+        "minecraft:windswept_gravelly_hills",
+        "minecraft:windswept_hills",
+        "minecraft:windswept_savanna",
+        "minecraft:wooded_badlands"
+      ]
+    },
+    "minecraft:adventure/arbalistic": {
+      "id": "minecraft:adventure/arbalistic",
+      "tab": "adventure",
+      "title_en": "Arbalistic",
+      "frame": "challenge",
+      "hidden": true,
+      "announce_to_chat": true,
+      "display_parent": "minecraft:adventure/ol_betsy",
+      "hard_prereqs": [],
+      "soft_prereqs": [
+        "minecraft:adventure/ol_betsy"
+      ],
+      "criteria_count": 1,
+      "criteria": [
+        "arbalistic"
+      ]
+    },
+    "minecraft:adventure/avoid_vibration": {
+      "id": "minecraft:adventure/avoid_vibration",
+      "tab": "adventure",
+      "title_en": "Sneak 100",
+      "frame": "task",
+      "hidden": false,
+      "announce_to_chat": true,
+      "display_parent": "minecraft:adventure/root",
+      "hard_prereqs": [],
+      "soft_prereqs": [
+        "minecraft:adventure/root"
+      ],
+      "criteria_count": 1,
+      "criteria": [
+        "avoid_vibration"
+      ]
+    },
+    "minecraft:adventure/blowback": {
+      "id": "minecraft:adventure/blowback",
+      "tab": "adventure",
+      "title_en": "Blowback",
+      "frame": "challenge",
+      "hidden": false,
+      "announce_to_chat": true,
+      "display_parent": "minecraft:adventure/minecraft_trials_edition",
+      "hard_prereqs": [],
+      "soft_prereqs": [
+        "minecraft:adventure/minecraft_trials_edition"
+      ],
+      "criteria_count": 1,
+      "criteria": [
+        "blowback"
+      ]
+    },
+    "minecraft:adventure/brush_armadillo": {
+      "id": "minecraft:adventure/brush_armadillo",
+      "tab": "adventure",
+      "title_en": "Isn't It Scute?",
+      "frame": "task",
+      "hidden": false,
+      "announce_to_chat": true,
+      "display_parent": "minecraft:adventure/root",
+      "hard_prereqs": [],
+      "soft_prereqs": [
+        "minecraft:adventure/root"
+      ],
+      "criteria_count": 1,
+      "criteria": [
+        "brush_armadillo"
+      ]
+    },
+    "minecraft:adventure/bullseye": {
+      "id": "minecraft:adventure/bullseye",
+      "tab": "adventure",
+      "title_en": "Bullseye",
+      "frame": "challenge",
+      "hidden": false,
+      "announce_to_chat": true,
+      "display_parent": "minecraft:adventure/shoot_arrow",
+      "hard_prereqs": [],
+      "soft_prereqs": [
+        "minecraft:adventure/shoot_arrow"
+      ],
+      "criteria_count": 1,
+      "criteria": [
+        "bullseye"
+      ]
+    },
+    "minecraft:adventure/craft_decorated_pot_using_only_sherds": {
+      "id": "minecraft:adventure/craft_decorated_pot_using_only_sherds",
+      "tab": "adventure",
+      "title_en": "Careful Restoration",
+      "frame": "task",
+      "hidden": false,
+      "announce_to_chat": true,
+      "display_parent": "minecraft:adventure/salvage_sherd",
+      "hard_prereqs": [],
+      "soft_prereqs": [
+        "minecraft:adventure/salvage_sherd"
+      ],
+      "criteria_count": 1,
+      "criteria": [
+        "pot_crafted_using_only_sherds"
+      ]
+    },
+    "minecraft:adventure/crafters_crafting_crafters": {
+      "id": "minecraft:adventure/crafters_crafting_crafters",
+      "tab": "adventure",
+      "title_en": "Crafters Crafting Crafters",
+      "frame": "task",
+      "hidden": false,
+      "announce_to_chat": true,
+      "display_parent": "minecraft:adventure/root",
+      "hard_prereqs": [],
+      "soft_prereqs": [
+        "minecraft:adventure/root"
+      ],
+      "criteria_count": 1,
+      "criteria": [
+        "crafter_crafted_crafter"
+      ]
+    },
+    "minecraft:adventure/fall_from_world_height": {
+      "id": "minecraft:adventure/fall_from_world_height",
+      "tab": "adventure",
+      "title_en": "Caves & Cliffs",
+      "frame": "task",
+      "hidden": false,
+      "announce_to_chat": true,
+      "display_parent": "minecraft:adventure/root",
+      "hard_prereqs": [],
+      "soft_prereqs": [
+        "minecraft:adventure/root"
+      ],
+      "criteria_count": 1,
+      "criteria": [
+        "fall_from_world_height"
+      ]
+    },
+    "minecraft:adventure/heart_transplanter": {
+      "id": "minecraft:adventure/heart_transplanter",
+      "tab": "adventure",
+      "title_en": "Heart Transplanter",
+      "frame": "task",
+      "hidden": false,
+      "announce_to_chat": true,
+      "display_parent": "minecraft:adventure/root",
+      "hard_prereqs": [],
+      "soft_prereqs": [
+        "minecraft:adventure/root"
+      ],
+      "criteria_count": 3,
+      "criteria": [
+        "place_creaking_heart_awake",
+        "place_creaking_heart_dormant",
+        "place_pale_oak_log"
+      ]
+    },
+    "minecraft:adventure/hero_of_the_village": {
+      "id": "minecraft:adventure/hero_of_the_village",
+      "tab": "adventure",
+      "title_en": "Hero of the Village",
+      "frame": "challenge",
+      "hidden": true,
+      "announce_to_chat": true,
+      "display_parent": "minecraft:adventure/voluntary_exile",
+      "hard_prereqs": [],
+      "soft_prereqs": [
+        "minecraft:adventure/voluntary_exile"
+      ],
+      "criteria_count": 1,
+      "criteria": [
+        "hero_of_the_village"
+      ]
+    },
+    "minecraft:adventure/honey_block_slide": {
+      "id": "minecraft:adventure/honey_block_slide",
+      "tab": "adventure",
+      "title_en": "Sticky Situation",
+      "frame": "task",
+      "hidden": false,
+      "announce_to_chat": true,
+      "display_parent": "minecraft:adventure/root",
+      "hard_prereqs": [],
+      "soft_prereqs": [
+        "minecraft:adventure/root"
+      ],
+      "criteria_count": 1,
+      "criteria": [
+        "honey_block_slide"
+      ]
+    },
+    "minecraft:adventure/kill_a_mob": {
+      "id": "minecraft:adventure/kill_a_mob",
+      "tab": "adventure",
+      "title_en": "Monster Hunter",
+      "frame": "task",
+      "hidden": false,
+      "announce_to_chat": true,
+      "display_parent": "minecraft:adventure/root",
+      "hard_prereqs": [],
+      "soft_prereqs": [
+        "minecraft:adventure/root"
+      ],
+      "criteria_count": 42,
+      "criteria": [
+        "minecraft:blaze",
+        "minecraft:bogged",
+        "minecraft:breeze",
+        "minecraft:camel_husk",
+        "minecraft:cave_spider",
+        "minecraft:creaking",
+        "minecraft:creeper",
+        "minecraft:drowned",
+        "minecraft:elder_guardian",
+        "minecraft:ender_dragon",
+        "minecraft:enderman",
+        "minecraft:endermite",
+        "minecraft:evoker",
+        "minecraft:frostbite",
+        "minecraft:ghast",
+        "minecraft:guardian",
+        "minecraft:hoglin",
+        "minecraft:husk",
+        "minecraft:magma_cube",
+        "minecraft:parched",
+        "minecraft:phantom",
+        "minecraft:piglin",
+        "minecraft:piglin_brute",
+        "minecraft:pillager",
+        "minecraft:ravager",
+        "minecraft:shulker",
+        "minecraft:silverfish",
+        "minecraft:skeleton",
+        "minecraft:slime",
+        "minecraft:spider",
+        "minecraft:stray",
+        "minecraft:vex",
+        "minecraft:vindicator",
+        "minecraft:witch",
+        "minecraft:wither",
+        "minecraft:wither_skeleton",
+        "minecraft:zoglin",
+        "minecraft:zombie",
+        "minecraft:zombie_horse",
+        "minecraft:zombie_nautilus",
+        "minecraft:zombie_villager",
+        "minecraft:zombified_piglin"
+      ]
+    },
+    "minecraft:adventure/kill_all_mobs": {
+      "id": "minecraft:adventure/kill_all_mobs",
+      "tab": "adventure",
+      "title_en": "Monsters Hunted",
+      "frame": "challenge",
+      "hidden": false,
+      "announce_to_chat": true,
+      "display_parent": "minecraft:adventure/kill_a_mob",
+      "hard_prereqs": [
+        "minecraft:end/root",
+        "minecraft:nether/root"
+      ],
+      "soft_prereqs": [
+        "minecraft:adventure/kill_a_mob"
+      ],
+      "criteria_count": 42,
+      "criteria": [
+        "minecraft:blaze",
+        "minecraft:bogged",
+        "minecraft:breeze",
+        "minecraft:camel_husk",
+        "minecraft:cave_spider",
+        "minecraft:creaking",
+        "minecraft:creeper",
+        "minecraft:drowned",
+        "minecraft:elder_guardian",
+        "minecraft:ender_dragon",
+        "minecraft:enderman",
+        "minecraft:endermite",
+        "minecraft:evoker",
+        "minecraft:frostbite",
+        "minecraft:ghast",
+        "minecraft:guardian",
+        "minecraft:hoglin",
+        "minecraft:husk",
+        "minecraft:magma_cube",
+        "minecraft:parched",
+        "minecraft:phantom",
+        "minecraft:piglin",
+        "minecraft:piglin_brute",
+        "minecraft:pillager",
+        "minecraft:ravager",
+        "minecraft:shulker",
+        "minecraft:silverfish",
+        "minecraft:skeleton",
+        "minecraft:slime",
+        "minecraft:spider",
+        "minecraft:stray",
+        "minecraft:vex",
+        "minecraft:vindicator",
+        "minecraft:witch",
+        "minecraft:wither",
+        "minecraft:wither_skeleton",
+        "minecraft:zoglin",
+        "minecraft:zombie",
+        "minecraft:zombie_horse",
+        "minecraft:zombie_nautilus",
+        "minecraft:zombie_villager",
+        "minecraft:zombified_piglin"
+      ]
+    },
+    "minecraft:adventure/kill_mob_near_sculk_catalyst": {
+      "id": "minecraft:adventure/kill_mob_near_sculk_catalyst",
+      "tab": "adventure",
+      "title_en": "It Spreads",
+      "frame": "challenge",
+      "hidden": false,
+      "announce_to_chat": true,
+      "display_parent": "minecraft:adventure/kill_a_mob",
+      "hard_prereqs": [],
+      "soft_prereqs": [
+        "minecraft:adventure/kill_a_mob"
+      ],
+      "criteria_count": 1,
+      "criteria": [
+        "kill_mob_near_sculk_catalyst"
+      ]
+    },
+    "minecraft:adventure/lighten_up": {
+      "id": "minecraft:adventure/lighten_up",
+      "tab": "adventure",
+      "title_en": "Lighten Up",
+      "frame": "task",
+      "hidden": false,
+      "announce_to_chat": true,
+      "display_parent": "minecraft:adventure/minecraft_trials_edition",
+      "hard_prereqs": [],
+      "soft_prereqs": [
+        "minecraft:adventure/minecraft_trials_edition"
+      ],
+      "criteria_count": 1,
+      "criteria": [
+        "lighten_up"
+      ]
+    },
+    "minecraft:adventure/lightning_rod_with_villager_no_fire": {
+      "id": "minecraft:adventure/lightning_rod_with_villager_no_fire",
+      "tab": "adventure",
+      "title_en": "Surge Protector",
+      "frame": "task",
+      "hidden": false,
+      "announce_to_chat": true,
+      "display_parent": "minecraft:adventure/root",
+      "hard_prereqs": [],
+      "soft_prereqs": [
+        "minecraft:adventure/root"
+      ],
+      "criteria_count": 1,
+      "criteria": [
+        "lightning_rod_with_villager_no_fire"
+      ]
+    },
+    "minecraft:adventure/minecraft_trials_edition": {
+      "id": "minecraft:adventure/minecraft_trials_edition",
+      "tab": "adventure",
+      "title_en": "Minecraft: Trial(s) Edition",
+      "frame": "task",
+      "hidden": false,
+      "announce_to_chat": true,
+      "display_parent": "minecraft:adventure/root",
+      "hard_prereqs": [],
+      "soft_prereqs": [
+        "minecraft:adventure/root"
+      ],
+      "criteria_count": 1,
+      "criteria": [
+        "minecraft_trials_edition"
+      ]
+    },
+    "minecraft:adventure/ol_betsy": {
+      "id": "minecraft:adventure/ol_betsy",
+      "tab": "adventure",
+      "title_en": "Ol' Betsy",
+      "frame": "task",
+      "hidden": false,
+      "announce_to_chat": true,
+      "display_parent": "minecraft:adventure/root",
+      "hard_prereqs": [],
+      "soft_prereqs": [
+        "minecraft:adventure/root"
+      ],
+      "criteria_count": 1,
+      "criteria": [
+        "shot_crossbow"
+      ]
+    },
+    "minecraft:adventure/overoverkill": {
+      "id": "minecraft:adventure/overoverkill",
+      "tab": "adventure",
+      "title_en": "Over-Overkill",
+      "frame": "challenge",
+      "hidden": false,
+      "announce_to_chat": true,
+      "display_parent": "minecraft:adventure/minecraft_trials_edition",
+      "hard_prereqs": [],
+      "soft_prereqs": [
+        "minecraft:adventure/minecraft_trials_edition"
+      ],
+      "criteria_count": 1,
+      "criteria": [
+        "overoverkill"
+      ]
+    },
+    "minecraft:adventure/play_jukebox_in_meadows": {
+      "id": "minecraft:adventure/play_jukebox_in_meadows",
+      "tab": "adventure",
+      "title_en": "Sound of Music",
+      "frame": "task",
+      "hidden": false,
+      "announce_to_chat": true,
+      "display_parent": "minecraft:adventure/sleep_in_bed",
+      "hard_prereqs": [],
+      "soft_prereqs": [
+        "minecraft:adventure/sleep_in_bed"
+      ],
+      "criteria_count": 1,
+      "criteria": [
+        "play_jukebox_in_meadows"
+      ]
+    },
+    "minecraft:adventure/read_power_of_chiseled_bookshelf": {
+      "id": "minecraft:adventure/read_power_of_chiseled_bookshelf",
+      "tab": "adventure",
+      "title_en": "The Power of Books",
+      "frame": "task",
+      "hidden": false,
+      "announce_to_chat": true,
+      "display_parent": "minecraft:adventure/root",
+      "hard_prereqs": [],
+      "soft_prereqs": [
+        "minecraft:adventure/root"
+      ],
+      "criteria_count": 2,
+      "criteria": [
+        "chiseled_bookshelf",
+        "comparator"
+      ]
+    },
+    "minecraft:adventure/revaulting": {
+      "id": "minecraft:adventure/revaulting",
+      "tab": "adventure",
+      "title_en": "Revaulting",
+      "frame": "goal",
+      "hidden": false,
+      "announce_to_chat": true,
+      "display_parent": "minecraft:adventure/under_lock_and_key",
+      "hard_prereqs": [],
+      "soft_prereqs": [
+        "minecraft:adventure/under_lock_and_key"
+      ],
+      "criteria_count": 1,
+      "criteria": [
+        "revaulting"
+      ]
+    },
+    "minecraft:adventure/root": {
+      "id": "minecraft:adventure/root",
+      "tab": "adventure",
+      "title_en": "Adventure",
+      "frame": "task",
+      "hidden": false,
+      "announce_to_chat": false,
+      "display_parent": null,
+      "hard_prereqs": [],
+      "soft_prereqs": [],
+      "criteria_count": 2,
+      "criteria": [
+        "killed_by_something",
+        "killed_something"
+      ]
+    },
+    "minecraft:adventure/salvage_sherd": {
+      "id": "minecraft:adventure/salvage_sherd",
+      "tab": "adventure",
+      "title_en": "Respecting the Remnants",
+      "frame": "task",
+      "hidden": false,
+      "announce_to_chat": true,
+      "display_parent": "minecraft:adventure/root",
+      "hard_prereqs": [],
+      "soft_prereqs": [
+        "minecraft:adventure/root"
+      ],
+      "criteria_count": 7,
+      "criteria": [
+        "desert_pyramid",
+        "desert_well",
+        "has_sherd",
+        "ocean_ruin_cold",
+        "ocean_ruin_warm",
+        "trail_ruins_common",
+        "trail_ruins_rare"
+      ]
+    },
+    "minecraft:adventure/shoot_arrow": {
+      "id": "minecraft:adventure/shoot_arrow",
+      "tab": "adventure",
+      "title_en": "Take Aim",
+      "frame": "task",
+      "hidden": false,
+      "announce_to_chat": true,
+      "display_parent": "minecraft:adventure/kill_a_mob",
+      "hard_prereqs": [],
+      "soft_prereqs": [
+        "minecraft:adventure/kill_a_mob"
+      ],
+      "criteria_count": 1,
+      "criteria": [
+        "shot_arrow"
+      ]
+    },
+    "minecraft:adventure/sleep_in_bed": {
+      "id": "minecraft:adventure/sleep_in_bed",
+      "tab": "adventure",
+      "title_en": "Sweet Dreams",
+      "frame": "task",
+      "hidden": false,
+      "announce_to_chat": true,
+      "display_parent": "minecraft:adventure/root",
+      "hard_prereqs": [],
+      "soft_prereqs": [
+        "minecraft:adventure/root"
+      ],
+      "criteria_count": 1,
+      "criteria": [
+        "slept_in_bed"
+      ]
+    },
+    "minecraft:adventure/sniper_duel": {
+      "id": "minecraft:adventure/sniper_duel",
+      "tab": "adventure",
+      "title_en": "Sniper Duel",
+      "frame": "challenge",
+      "hidden": false,
+      "announce_to_chat": true,
+      "display_parent": "minecraft:adventure/shoot_arrow",
+      "hard_prereqs": [],
+      "soft_prereqs": [
+        "minecraft:adventure/shoot_arrow"
+      ],
+      "criteria_count": 1,
+      "criteria": [
+        "killed_skeleton"
+      ]
+    },
+    "minecraft:adventure/spear_many_mobs": {
+      "id": "minecraft:adventure/spear_many_mobs",
+      "tab": "adventure",
+      "title_en": "Mob Kabob",
+      "frame": "goal",
+      "hidden": false,
+      "announce_to_chat": true,
+      "display_parent": "minecraft:adventure/kill_a_mob",
+      "hard_prereqs": [],
+      "soft_prereqs": [
+        "minecraft:adventure/kill_a_mob"
+      ],
+      "criteria_count": 1,
+      "criteria": [
+        "spear_many_mobs"
+      ]
+    },
+    "minecraft:adventure/spyglass_at_dragon": {
+      "id": "minecraft:adventure/spyglass_at_dragon",
+      "tab": "adventure",
+      "title_en": "Is It a Plane?",
+      "frame": "task",
+      "hidden": false,
+      "announce_to_chat": true,
+      "display_parent": "minecraft:adventure/spyglass_at_ghast",
+      "hard_prereqs": [
+        "minecraft:end/root"
+      ],
+      "soft_prereqs": [
+        "minecraft:adventure/spyglass_at_ghast"
+      ],
+      "criteria_count": 1,
+      "criteria": [
+        "spyglass_at_dragon"
+      ]
+    },
+    "minecraft:adventure/spyglass_at_ghast": {
+      "id": "minecraft:adventure/spyglass_at_ghast",
+      "tab": "adventure",
+      "title_en": "Is It a Balloon?",
+      "frame": "task",
+      "hidden": false,
+      "announce_to_chat": true,
+      "display_parent": "minecraft:adventure/spyglass_at_parrot",
+      "hard_prereqs": [
+        "minecraft:nether/root"
+      ],
+      "soft_prereqs": [
+        "minecraft:adventure/spyglass_at_parrot"
+      ],
+      "criteria_count": 1,
+      "criteria": [
+        "spyglass_at_ghast"
+      ]
+    },
+    "minecraft:adventure/spyglass_at_parrot": {
+      "id": "minecraft:adventure/spyglass_at_parrot",
+      "tab": "adventure",
+      "title_en": "Is It a Bird?",
+      "frame": "task",
+      "hidden": false,
+      "announce_to_chat": true,
+      "display_parent": "minecraft:adventure/root",
+      "hard_prereqs": [],
+      "soft_prereqs": [
+        "minecraft:adventure/root"
+      ],
+      "criteria_count": 1,
+      "criteria": [
+        "spyglass_at_parrot"
+      ]
+    },
+    "minecraft:adventure/summon_iron_golem": {
+      "id": "minecraft:adventure/summon_iron_golem",
+      "tab": "adventure",
+      "title_en": "Hired Help",
+      "frame": "goal",
+      "hidden": false,
+      "announce_to_chat": true,
+      "display_parent": "minecraft:adventure/trade",
+      "hard_prereqs": [],
+      "soft_prereqs": [
+        "minecraft:adventure/trade"
+      ],
+      "criteria_count": 1,
+      "criteria": [
+        "summoned_golem"
+      ]
+    },
+    "minecraft:adventure/throw_trident": {
+      "id": "minecraft:adventure/throw_trident",
+      "tab": "adventure",
+      "title_en": "A Throwaway Joke",
+      "frame": "task",
+      "hidden": false,
+      "announce_to_chat": true,
+      "display_parent": "minecraft:adventure/kill_a_mob",
+      "hard_prereqs": [],
+      "soft_prereqs": [
+        "minecraft:adventure/kill_a_mob"
+      ],
+      "criteria_count": 1,
+      "criteria": [
+        "shot_trident"
+      ]
+    },
+    "minecraft:adventure/totem_of_undying": {
+      "id": "minecraft:adventure/totem_of_undying",
+      "tab": "adventure",
+      "title_en": "Postmortal",
+      "frame": "goal",
+      "hidden": false,
+      "announce_to_chat": true,
+      "display_parent": "minecraft:adventure/kill_a_mob",
+      "hard_prereqs": [],
+      "soft_prereqs": [
+        "minecraft:adventure/kill_a_mob"
+      ],
+      "criteria_count": 1,
+      "criteria": [
+        "used_totem"
+      ]
+    },
+    "minecraft:adventure/trade": {
+      "id": "minecraft:adventure/trade",
+      "tab": "adventure",
+      "title_en": "What a Deal!",
+      "frame": "task",
+      "hidden": false,
+      "announce_to_chat": true,
+      "display_parent": "minecraft:adventure/root",
+      "hard_prereqs": [],
+      "soft_prereqs": [
+        "minecraft:adventure/root"
+      ],
+      "criteria_count": 1,
+      "criteria": [
+        "traded"
+      ]
+    },
+    "minecraft:adventure/trade_at_world_height": {
+      "id": "minecraft:adventure/trade_at_world_height",
+      "tab": "adventure",
+      "title_en": "Star Trader",
+      "frame": "task",
+      "hidden": false,
+      "announce_to_chat": true,
+      "display_parent": "minecraft:adventure/trade",
+      "hard_prereqs": [],
+      "soft_prereqs": [
+        "minecraft:adventure/trade"
+      ],
+      "criteria_count": 1,
+      "criteria": [
+        "trade_at_world_height"
+      ]
+    },
+    "minecraft:adventure/trim_with_all_exclusive_armor_patterns": {
+      "id": "minecraft:adventure/trim_with_all_exclusive_armor_patterns",
+      "tab": "adventure",
+      "title_en": "Smithing with Style",
+      "frame": "challenge",
+      "hidden": false,
+      "announce_to_chat": true,
+      "display_parent": "minecraft:adventure/trim_with_any_armor_pattern",
+      "hard_prereqs": [
+        "minecraft:end/root",
+        "minecraft:nether/root"
+      ],
+      "soft_prereqs": [
+        "minecraft:adventure/trim_with_any_armor_pattern"
+      ],
+      "criteria_count": 8,
+      "criteria": [
+        "armor_trimmed_minecraft:rib_armor_trim_smithing_template_smithing_trim",
+        "armor_trimmed_minecraft:silence_armor_trim_smithing_template_smithing_trim",
+        "armor_trimmed_minecraft:snout_armor_trim_smithing_template_smithing_trim",
+        "armor_trimmed_minecraft:spire_armor_trim_smithing_template_smithing_trim",
+        "armor_trimmed_minecraft:tide_armor_trim_smithing_template_smithing_trim",
+        "armor_trimmed_minecraft:vex_armor_trim_smithing_template_smithing_trim",
+        "armor_trimmed_minecraft:ward_armor_trim_smithing_template_smithing_trim",
+        "armor_trimmed_minecraft:wayfinder_armor_trim_smithing_template_smithing_trim"
+      ]
+    },
+    "minecraft:adventure/trim_with_any_armor_pattern": {
+      "id": "minecraft:adventure/trim_with_any_armor_pattern",
+      "tab": "adventure",
+      "title_en": "Crafting a New Look",
+      "frame": "task",
+      "hidden": false,
+      "announce_to_chat": true,
+      "display_parent": "minecraft:adventure/root",
+      "hard_prereqs": [],
+      "soft_prereqs": [
+        "minecraft:adventure/root"
+      ],
+      "criteria_count": 18,
+      "criteria": [
+        "armor_trimmed_minecraft:bolt_armor_trim_smithing_template_smithing_trim",
+        "armor_trimmed_minecraft:coast_armor_trim_smithing_template_smithing_trim",
+        "armor_trimmed_minecraft:dune_armor_trim_smithing_template_smithing_trim",
+        "armor_trimmed_minecraft:eye_armor_trim_smithing_template_smithing_trim",
+        "armor_trimmed_minecraft:flow_armor_trim_smithing_template_smithing_trim",
+        "armor_trimmed_minecraft:host_armor_trim_smithing_template_smithing_trim",
+        "armor_trimmed_minecraft:raiser_armor_trim_smithing_template_smithing_trim",
+        "armor_trimmed_minecraft:rib_armor_trim_smithing_template_smithing_trim",
+        "armor_trimmed_minecraft:sentry_armor_trim_smithing_template_smithing_trim",
+        "armor_trimmed_minecraft:shaper_armor_trim_smithing_template_smithing_trim",
+        "armor_trimmed_minecraft:silence_armor_trim_smithing_template_smithing_trim",
+        "armor_trimmed_minecraft:snout_armor_trim_smithing_template_smithing_trim",
+        "armor_trimmed_minecraft:spire_armor_trim_smithing_template_smithing_trim",
+        "armor_trimmed_minecraft:tide_armor_trim_smithing_template_smithing_trim",
+        "armor_trimmed_minecraft:vex_armor_trim_smithing_template_smithing_trim",
+        "armor_trimmed_minecraft:ward_armor_trim_smithing_template_smithing_trim",
+        "armor_trimmed_minecraft:wayfinder_armor_trim_smithing_template_smithing_trim",
+        "armor_trimmed_minecraft:wild_armor_trim_smithing_template_smithing_trim"
+      ]
+    },
+    "minecraft:adventure/two_birds_one_arrow": {
+      "id": "minecraft:adventure/two_birds_one_arrow",
+      "tab": "adventure",
+      "title_en": "Two Birds, One Arrow",
+      "frame": "challenge",
+      "hidden": false,
+      "announce_to_chat": true,
+      "display_parent": "minecraft:adventure/ol_betsy",
+      "hard_prereqs": [],
+      "soft_prereqs": [
+        "minecraft:adventure/ol_betsy"
+      ],
+      "criteria_count": 1,
+      "criteria": [
+        "two_birds"
+      ]
+    },
+    "minecraft:adventure/under_lock_and_key": {
+      "id": "minecraft:adventure/under_lock_and_key",
+      "tab": "adventure",
+      "title_en": "Under Lock and Key",
+      "frame": "task",
+      "hidden": false,
+      "announce_to_chat": true,
+      "display_parent": "minecraft:adventure/minecraft_trials_edition",
+      "hard_prereqs": [],
+      "soft_prereqs": [
+        "minecraft:adventure/minecraft_trials_edition"
+      ],
+      "criteria_count": 1,
+      "criteria": [
+        "under_lock_and_key"
+      ]
+    },
+    "minecraft:adventure/use_lodestone": {
+      "id": "minecraft:adventure/use_lodestone",
+      "tab": "adventure",
+      "title_en": "Country Lode, Take Me Home",
+      "frame": "task",
+      "hidden": false,
+      "announce_to_chat": true,
+      "display_parent": "minecraft:adventure/root",
+      "hard_prereqs": [],
+      "soft_prereqs": [
+        "minecraft:adventure/root"
+      ],
+      "criteria_count": 1,
+      "criteria": [
+        "use_lodestone"
+      ]
+    },
+    "minecraft:adventure/very_very_frightening": {
+      "id": "minecraft:adventure/very_very_frightening",
+      "tab": "adventure",
+      "title_en": "Very Very Frightening",
+      "frame": "task",
+      "hidden": false,
+      "announce_to_chat": true,
+      "display_parent": "minecraft:adventure/throw_trident",
+      "hard_prereqs": [],
+      "soft_prereqs": [
+        "minecraft:adventure/throw_trident"
+      ],
+      "criteria_count": 1,
+      "criteria": [
+        "struck_villager"
+      ]
+    },
+    "minecraft:adventure/voluntary_exile": {
+      "id": "minecraft:adventure/voluntary_exile",
+      "tab": "adventure",
+      "title_en": "Voluntary Exile",
+      "frame": "task",
+      "hidden": true,
+      "announce_to_chat": true,
+      "display_parent": "minecraft:adventure/root",
+      "hard_prereqs": [],
+      "soft_prereqs": [
+        "minecraft:adventure/root"
+      ],
+      "criteria_count": 1,
+      "criteria": [
+        "voluntary_exile"
+      ]
+    },
+    "minecraft:adventure/walk_on_powder_snow_with_leather_boots": {
+      "id": "minecraft:adventure/walk_on_powder_snow_with_leather_boots",
+      "tab": "adventure",
+      "title_en": "Light as a Rabbit",
+      "frame": "task",
+      "hidden": false,
+      "announce_to_chat": true,
+      "display_parent": "minecraft:adventure/sleep_in_bed",
+      "hard_prereqs": [],
+      "soft_prereqs": [
+        "minecraft:adventure/sleep_in_bed"
+      ],
+      "criteria_count": 1,
+      "criteria": [
+        "walk_on_powder_snow_with_leather_boots"
+      ]
+    },
+    "minecraft:adventure/what_goes_around_comes_around": {
+      "id": "minecraft:adventure/what_goes_around_comes_around",
+      "tab": "adventure",
+      "title_en": "What Goes Around Comes Around",
+      "frame": "task",
+      "hidden": false,
+      "announce_to_chat": true,
+      "display_parent": "minecraft:adventure/kill_a_mob",
+      "hard_prereqs": [],
+      "soft_prereqs": [
+        "minecraft:adventure/kill_a_mob"
+      ],
+      "criteria_count": 1,
+      "criteria": [
+        "kill_frostbite_with_ice_ball"
+      ]
+    },
+    "minecraft:adventure/who_needs_rockets": {
+      "id": "minecraft:adventure/who_needs_rockets",
+      "tab": "adventure",
+      "title_en": "Who Needs Rockets?",
+      "frame": "task",
+      "hidden": false,
+      "announce_to_chat": true,
+      "display_parent": "minecraft:adventure/minecraft_trials_edition",
+      "hard_prereqs": [],
+      "soft_prereqs": [
+        "minecraft:adventure/minecraft_trials_edition"
+      ],
+      "criteria_count": 1,
+      "criteria": [
+        "who_needs_rockets"
+      ]
+    },
+    "minecraft:adventure/whos_the_pillager_now": {
+      "id": "minecraft:adventure/whos_the_pillager_now",
+      "tab": "adventure",
+      "title_en": "Who's the Pillager Now?",
+      "frame": "task",
+      "hidden": false,
+      "announce_to_chat": true,
+      "display_parent": "minecraft:adventure/ol_betsy",
+      "hard_prereqs": [],
+      "soft_prereqs": [
+        "minecraft:adventure/ol_betsy"
+      ],
+      "criteria_count": 1,
+      "criteria": [
+        "kill_pillager"
+      ]
+    },
+    "minecraft:end/dragon_breath": {
+      "id": "minecraft:end/dragon_breath",
+      "tab": "end",
+      "title_en": "You Need a Mint",
+      "frame": "goal",
+      "hidden": false,
+      "announce_to_chat": true,
+      "display_parent": "minecraft:end/kill_dragon",
+      "hard_prereqs": [
+        "minecraft:end/root"
+      ],
+      "soft_prereqs": [
+        "minecraft:end/kill_dragon"
+      ],
+      "criteria_count": 1,
+      "criteria": [
+        "dragon_breath"
+      ]
+    },
+    "minecraft:end/dragon_egg": {
+      "id": "minecraft:end/dragon_egg",
+      "tab": "end",
+      "title_en": "The Next Generation",
+      "frame": "goal",
+      "hidden": false,
+      "announce_to_chat": true,
+      "display_parent": "minecraft:end/kill_dragon",
+      "hard_prereqs": [
+        "minecraft:end/kill_dragon"
+      ],
+      "soft_prereqs": [],
+      "criteria_count": 1,
+      "criteria": [
+        "dragon_egg"
+      ]
+    },
+    "minecraft:end/elytra": {
+      "id": "minecraft:end/elytra",
+      "tab": "end",
+      "title_en": "Sky's the Limit",
+      "frame": "goal",
+      "hidden": false,
+      "announce_to_chat": true,
+      "display_parent": "minecraft:end/find_end_city",
+      "hard_prereqs": [
+        "minecraft:end/find_end_city"
+      ],
+      "soft_prereqs": [],
+      "criteria_count": 1,
+      "criteria": [
+        "elytra"
+      ]
+    },
+    "minecraft:end/enter_end_gateway": {
+      "id": "minecraft:end/enter_end_gateway",
+      "tab": "end",
+      "title_en": "Remote Getaway",
+      "frame": "task",
+      "hidden": false,
+      "announce_to_chat": true,
+      "display_parent": "minecraft:end/kill_dragon",
+      "hard_prereqs": [
+        "minecraft:end/kill_dragon"
+      ],
+      "soft_prereqs": [],
+      "criteria_count": 1,
+      "criteria": [
+        "entered_end_gateway"
+      ]
+    },
+    "minecraft:end/find_end_city": {
+      "id": "minecraft:end/find_end_city",
+      "tab": "end",
+      "title_en": "The City at the End of the Game",
+      "frame": "task",
+      "hidden": false,
+      "announce_to_chat": true,
+      "display_parent": "minecraft:end/enter_end_gateway",
+      "hard_prereqs": [
+        "minecraft:end/root"
+      ],
+      "soft_prereqs": [
+        "minecraft:end/enter_end_gateway"
+      ],
+      "criteria_count": 1,
+      "criteria": [
+        "in_city"
+      ]
+    },
+    "minecraft:end/kill_dragon": {
+      "id": "minecraft:end/kill_dragon",
+      "tab": "end",
+      "title_en": "Free the End",
+      "frame": "task",
+      "hidden": false,
+      "announce_to_chat": true,
+      "display_parent": "minecraft:end/root",
+      "hard_prereqs": [
+        "minecraft:end/root"
+      ],
+      "soft_prereqs": [],
+      "criteria_count": 1,
+      "criteria": [
+        "killed_dragon"
+      ]
+    },
+    "minecraft:end/levitate": {
+      "id": "minecraft:end/levitate",
+      "tab": "end",
+      "title_en": "Great View From Up Here",
+      "frame": "challenge",
+      "hidden": false,
+      "announce_to_chat": true,
+      "display_parent": "minecraft:end/find_end_city",
+      "hard_prereqs": [
+        "minecraft:end/find_end_city"
+      ],
+      "soft_prereqs": [],
+      "criteria_count": 1,
+      "criteria": [
+        "levitated"
+      ]
+    },
+    "minecraft:end/respawn_dragon": {
+      "id": "minecraft:end/respawn_dragon",
+      "tab": "end",
+      "title_en": "The End... Again...",
+      "frame": "goal",
+      "hidden": false,
+      "announce_to_chat": true,
+      "display_parent": "minecraft:end/kill_dragon",
+      "hard_prereqs": [
+        "minecraft:end/kill_dragon"
+      ],
+      "soft_prereqs": [],
+      "criteria_count": 1,
+      "criteria": [
+        "summoned_dragon"
+      ]
+    },
+    "minecraft:end/root": {
+      "id": "minecraft:end/root",
+      "tab": "end",
+      "title_en": "The End",
+      "frame": "task",
+      "hidden": false,
+      "announce_to_chat": false,
+      "display_parent": null,
+      "hard_prereqs": [
+        "minecraft:story/enter_the_end"
+      ],
+      "soft_prereqs": [],
+      "criteria_count": 1,
+      "criteria": [
+        "entered_end"
+      ]
+    },
+    "minecraft:husbandry/allay_deliver_cake_to_note_block": {
+      "id": "minecraft:husbandry/allay_deliver_cake_to_note_block",
+      "tab": "husbandry",
+      "title_en": "Birthday Song",
+      "frame": "task",
+      "hidden": true,
+      "announce_to_chat": true,
+      "display_parent": "minecraft:husbandry/allay_deliver_item_to_player",
+      "hard_prereqs": [],
+      "soft_prereqs": [
+        "minecraft:husbandry/allay_deliver_item_to_player"
+      ],
+      "criteria_count": 1,
+      "criteria": [
+        "allay_deliver_cake_to_note_block"
+      ]
+    },
+    "minecraft:husbandry/allay_deliver_item_to_player": {
+      "id": "minecraft:husbandry/allay_deliver_item_to_player",
+      "tab": "husbandry",
+      "title_en": "You've Got a Friend in Me",
+      "frame": "task",
+      "hidden": true,
+      "announce_to_chat": true,
+      "display_parent": "minecraft:husbandry/root",
+      "hard_prereqs": [],
+      "soft_prereqs": [
+        "minecraft:husbandry/root"
+      ],
+      "criteria_count": 1,
+      "criteria": [
+        "allay_deliver_item_to_player"
+      ]
+    },
+    "minecraft:husbandry/axolotl_in_a_bucket": {
+      "id": "minecraft:husbandry/axolotl_in_a_bucket",
+      "tab": "husbandry",
+      "title_en": "The Cutest Predator",
+      "frame": "task",
+      "hidden": false,
+      "announce_to_chat": true,
+      "display_parent": "minecraft:husbandry/tactical_fishing",
+      "hard_prereqs": [],
+      "soft_prereqs": [
+        "minecraft:husbandry/tactical_fishing"
+      ],
+      "criteria_count": 1,
+      "criteria": [
+        "axolotl_bucket"
+      ]
+    },
+    "minecraft:husbandry/balanced_diet": {
+      "id": "minecraft:husbandry/balanced_diet",
+      "tab": "husbandry",
+      "title_en": "A Balanced Diet",
+      "frame": "challenge",
+      "hidden": false,
+      "announce_to_chat": true,
+      "display_parent": "minecraft:husbandry/plant_seed",
+      "hard_prereqs": [
+        "minecraft:end/root"
+      ],
+      "soft_prereqs": [
+        "minecraft:husbandry/plant_seed"
+      ],
+      "criteria_count": 40,
+      "criteria": [
+        "apple",
+        "baked_potato",
+        "beef",
+        "beetroot",
+        "beetroot_soup",
+        "bread",
+        "carrot",
+        "chicken",
+        "chorus_fruit",
+        "cod",
+        "cooked_beef",
+        "cooked_chicken",
+        "cooked_cod",
+        "cooked_mutton",
+        "cooked_porkchop",
+        "cooked_rabbit",
+        "cooked_salmon",
+        "cookie",
+        "dried_kelp",
+        "enchanted_golden_apple",
+        "glow_berries",
+        "golden_apple",
+        "golden_carrot",
+        "honey_bottle",
+        "melon_slice",
+        "mushroom_stew",
+        "mutton",
+        "poisonous_potato",
+        "porkchop",
+        "potato",
+        "pufferfish",
+        "pumpkin_pie",
+        "rabbit",
+        "rabbit_stew",
+        "rotten_flesh",
+        "salmon",
+        "spider_eye",
+        "suspicious_stew",
+        "sweet_berries",
+        "tropical_fish"
+      ]
+    },
+    "minecraft:husbandry/bred_all_animals": {
+      "id": "minecraft:husbandry/bred_all_animals",
+      "tab": "husbandry",
+      "title_en": "Two by Two",
+      "frame": "challenge",
+      "hidden": false,
+      "announce_to_chat": true,
+      "display_parent": "minecraft:husbandry/breed_an_animal",
+      "hard_prereqs": [],
+      "soft_prereqs": [
+        "minecraft:husbandry/breed_an_animal"
+      ],
+      "criteria_count": 26,
+      "criteria": [
+        "minecraft:armadillo",
+        "minecraft:axolotl",
+        "minecraft:bee",
+        "minecraft:camel",
+        "minecraft:cat",
+        "minecraft:chicken",
+        "minecraft:cow",
+        "minecraft:donkey",
+        "minecraft:fox",
+        "minecraft:frog",
+        "minecraft:goat",
+        "minecraft:hoglin",
+        "minecraft:horse",
+        "minecraft:llama",
+        "minecraft:mooshroom",
+        "minecraft:mule",
+        "minecraft:nautilus",
+        "minecraft:ocelot",
+        "minecraft:panda",
+        "minecraft:pig",
+        "minecraft:rabbit",
+        "minecraft:sheep",
+        "minecraft:sniffer",
+        "minecraft:strider",
+        "minecraft:turtle",
+        "minecraft:wolf"
+      ]
+    },
+    "minecraft:husbandry/breed_an_animal": {
+      "id": "minecraft:husbandry/breed_an_animal",
+      "tab": "husbandry",
+      "title_en": "The Parrots and the Bats",
+      "frame": "task",
+      "hidden": false,
+      "announce_to_chat": true,
+      "display_parent": "minecraft:husbandry/root",
+      "hard_prereqs": [],
+      "soft_prereqs": [
+        "minecraft:husbandry/root"
+      ],
+      "criteria_count": 1,
+      "criteria": [
+        "bred"
+      ]
+    },
+    "minecraft:husbandry/complete_catalogue": {
+      "id": "minecraft:husbandry/complete_catalogue",
+      "tab": "husbandry",
+      "title_en": "A Complete Catalogue",
+      "frame": "challenge",
+      "hidden": false,
+      "announce_to_chat": true,
+      "display_parent": "minecraft:husbandry/tame_an_animal",
+      "hard_prereqs": [],
+      "soft_prereqs": [
+        "minecraft:husbandry/tame_an_animal"
+      ],
+      "criteria_count": 11,
+      "criteria": [
+        "minecraft:all_black",
+        "minecraft:black",
+        "minecraft:british_shorthair",
+        "minecraft:calico",
+        "minecraft:jellie",
+        "minecraft:persian",
+        "minecraft:ragdoll",
+        "minecraft:red",
+        "minecraft:siamese",
+        "minecraft:tabby",
+        "minecraft:white"
+      ]
+    },
+    "minecraft:husbandry/feed_snifflet": {
+      "id": "minecraft:husbandry/feed_snifflet",
+      "tab": "husbandry",
+      "title_en": "Little Sniffs",
+      "frame": "task",
+      "hidden": true,
+      "announce_to_chat": true,
+      "display_parent": "minecraft:husbandry/obtain_sniffer_egg",
+      "hard_prereqs": [],
+      "soft_prereqs": [
+        "minecraft:husbandry/obtain_sniffer_egg"
+      ],
+      "criteria_count": 1,
+      "criteria": [
+        "feed_snifflet"
+      ]
+    },
+    "minecraft:husbandry/fishy_business": {
+      "id": "minecraft:husbandry/fishy_business",
+      "tab": "husbandry",
+      "title_en": "Fishy Business",
+      "frame": "task",
+      "hidden": false,
+      "announce_to_chat": true,
+      "display_parent": "minecraft:husbandry/root",
+      "hard_prereqs": [],
+      "soft_prereqs": [
+        "minecraft:husbandry/root"
+      ],
+      "criteria_count": 4,
+      "criteria": [
+        "cod",
+        "pufferfish",
+        "salmon",
+        "tropical_fish"
+      ]
+    },
+    "minecraft:husbandry/froglights": {
+      "id": "minecraft:husbandry/froglights",
+      "tab": "husbandry",
+      "title_en": "With Our Powers Combined!",
+      "frame": "challenge",
+      "hidden": false,
+      "announce_to_chat": true,
+      "display_parent": "minecraft:husbandry/leash_all_frog_variants",
+      "hard_prereqs": [
+        "minecraft:nether/root"
+      ],
+      "soft_prereqs": [
+        "minecraft:husbandry/leash_all_frog_variants"
+      ],
+      "criteria_count": 1,
+      "criteria": [
+        "froglights"
+      ]
+    },
+    "minecraft:husbandry/kill_axolotl_target": {
+      "id": "minecraft:husbandry/kill_axolotl_target",
+      "tab": "husbandry",
+      "title_en": "The Healing Power of Friendship!",
+      "frame": "task",
+      "hidden": false,
+      "announce_to_chat": true,
+      "display_parent": "minecraft:husbandry/axolotl_in_a_bucket",
+      "hard_prereqs": [],
+      "soft_prereqs": [
+        "minecraft:husbandry/axolotl_in_a_bucket"
+      ],
+      "criteria_count": 1,
+      "criteria": [
+        "kill_axolotl_target"
+      ]
+    },
+    "minecraft:husbandry/leash_all_frog_variants": {
+      "id": "minecraft:husbandry/leash_all_frog_variants",
+      "tab": "husbandry",
+      "title_en": "When the Squad Hops into Town",
+      "frame": "task",
+      "hidden": false,
+      "announce_to_chat": true,
+      "display_parent": "minecraft:husbandry/tadpole_in_a_bucket",
+      "hard_prereqs": [],
+      "soft_prereqs": [
+        "minecraft:husbandry/tadpole_in_a_bucket"
+      ],
+      "criteria_count": 3,
+      "criteria": [
+        "minecraft:cold",
+        "minecraft:temperate",
+        "minecraft:warm"
+      ]
+    },
+    "minecraft:husbandry/make_a_sign_glow": {
+      "id": "minecraft:husbandry/make_a_sign_glow",
+      "tab": "husbandry",
+      "title_en": "Glow and Behold!",
+      "frame": "task",
+      "hidden": false,
+      "announce_to_chat": true,
+      "display_parent": "minecraft:husbandry/root",
+      "hard_prereqs": [],
+      "soft_prereqs": [
+        "minecraft:husbandry/root"
+      ],
+      "criteria_count": 1,
+      "criteria": [
+        "make_a_sign_glow"
+      ]
+    },
+    "minecraft:husbandry/obtain_netherite_hoe": {
+      "id": "minecraft:husbandry/obtain_netherite_hoe",
+      "tab": "husbandry",
+      "title_en": "Serious Dedication",
+      "frame": "challenge",
+      "hidden": false,
+      "announce_to_chat": true,
+      "display_parent": "minecraft:husbandry/plant_seed",
+      "hard_prereqs": [
+        "minecraft:nether/root"
+      ],
+      "soft_prereqs": [
+        "minecraft:husbandry/plant_seed"
+      ],
+      "criteria_count": 1,
+      "criteria": [
+        "netherite_hoe"
+      ]
+    },
+    "minecraft:husbandry/obtain_sniffer_egg": {
+      "id": "minecraft:husbandry/obtain_sniffer_egg",
+      "tab": "husbandry",
+      "title_en": "Smells Interesting",
+      "frame": "task",
+      "hidden": true,
+      "announce_to_chat": true,
+      "display_parent": "minecraft:husbandry/root",
+      "hard_prereqs": [],
+      "soft_prereqs": [
+        "minecraft:husbandry/root"
+      ],
+      "criteria_count": 1,
+      "criteria": [
+        "obtain_sniffer_egg"
+      ]
+    },
+    "minecraft:husbandry/place_dried_ghast_in_water": {
+      "id": "minecraft:husbandry/place_dried_ghast_in_water",
+      "tab": "husbandry",
+      "title_en": "Stay Hydrated!",
+      "frame": "task",
+      "hidden": false,
+      "announce_to_chat": true,
+      "display_parent": "minecraft:husbandry/root",
+      "hard_prereqs": [],
+      "soft_prereqs": [
+        "minecraft:husbandry/root"
+      ],
+      "criteria_count": 1,
+      "criteria": [
+        "place_dried_ghast_in_water"
+      ]
+    },
+    "minecraft:husbandry/plant_any_sniffer_seed": {
+      "id": "minecraft:husbandry/plant_any_sniffer_seed",
+      "tab": "husbandry",
+      "title_en": "Planting the Past",
+      "frame": "task",
+      "hidden": true,
+      "announce_to_chat": true,
+      "display_parent": "minecraft:husbandry/feed_snifflet",
+      "hard_prereqs": [],
+      "soft_prereqs": [
+        "minecraft:husbandry/feed_snifflet"
+      ],
+      "criteria_count": 2,
+      "criteria": [
+        "pitcher_pod",
+        "torchflower"
+      ]
+    },
+    "minecraft:husbandry/plant_seed": {
+      "id": "minecraft:husbandry/plant_seed",
+      "tab": "husbandry",
+      "title_en": "A Seedy Place",
+      "frame": "task",
+      "hidden": false,
+      "announce_to_chat": true,
+      "display_parent": "minecraft:husbandry/root",
+      "hard_prereqs": [],
+      "soft_prereqs": [
+        "minecraft:husbandry/root"
+      ],
+      "criteria_count": 7,
+      "criteria": [
+        "beetroots",
+        "melon_stem",
+        "nether_wart",
+        "pitcher_pod",
+        "pumpkin_stem",
+        "torchflower",
+        "wheat"
+      ]
+    },
+    "minecraft:husbandry/remove_wolf_armor": {
+      "id": "minecraft:husbandry/remove_wolf_armor",
+      "tab": "husbandry",
+      "title_en": "Shear Brilliance",
+      "frame": "task",
+      "hidden": false,
+      "announce_to_chat": true,
+      "display_parent": "minecraft:husbandry/tame_an_animal",
+      "hard_prereqs": [],
+      "soft_prereqs": [
+        "minecraft:husbandry/tame_an_animal"
+      ],
+      "criteria_count": 1,
+      "criteria": [
+        "remove_wolf_armor"
+      ]
+    },
+    "minecraft:husbandry/repair_wolf_armor": {
+      "id": "minecraft:husbandry/repair_wolf_armor",
+      "tab": "husbandry",
+      "title_en": "Good as New",
+      "frame": "task",
+      "hidden": false,
+      "announce_to_chat": true,
+      "display_parent": "minecraft:husbandry/tame_an_animal",
+      "hard_prereqs": [],
+      "soft_prereqs": [
+        "minecraft:husbandry/tame_an_animal"
+      ],
+      "criteria_count": 1,
+      "criteria": [
+        "repair_wolf_armor"
+      ]
+    },
+    "minecraft:husbandry/ride_a_boat_with_a_goat": {
+      "id": "minecraft:husbandry/ride_a_boat_with_a_goat",
+      "tab": "husbandry",
+      "title_en": "Whatever Floats Your Goat!",
+      "frame": "task",
+      "hidden": false,
+      "announce_to_chat": true,
+      "display_parent": "minecraft:husbandry/root",
+      "hard_prereqs": [],
+      "soft_prereqs": [
+        "minecraft:husbandry/root"
+      ],
+      "criteria_count": 1,
+      "criteria": [
+        "ride_a_boat_with_a_goat"
+      ]
+    },
+    "minecraft:husbandry/root": {
+      "id": "minecraft:husbandry/root",
+      "tab": "husbandry",
+      "title_en": "Husbandry",
+      "frame": "task",
+      "hidden": false,
+      "announce_to_chat": false,
+      "display_parent": null,
+      "hard_prereqs": [],
+      "soft_prereqs": [],
+      "criteria_count": 1,
+      "criteria": [
+        "consumed_item"
+      ]
+    },
+    "minecraft:husbandry/safely_harvest_honey": {
+      "id": "minecraft:husbandry/safely_harvest_honey",
+      "tab": "husbandry",
+      "title_en": "Bee Our Guest",
+      "frame": "task",
+      "hidden": false,
+      "announce_to_chat": true,
+      "display_parent": "minecraft:husbandry/root",
+      "hard_prereqs": [],
+      "soft_prereqs": [
+        "minecraft:husbandry/root"
+      ],
+      "criteria_count": 1,
+      "criteria": [
+        "safely_harvest_honey"
+      ]
+    },
+    "minecraft:husbandry/silk_touch_nest": {
+      "id": "minecraft:husbandry/silk_touch_nest",
+      "tab": "husbandry",
+      "title_en": "Total Beelocation",
+      "frame": "task",
+      "hidden": false,
+      "announce_to_chat": true,
+      "display_parent": "minecraft:husbandry/root",
+      "hard_prereqs": [],
+      "soft_prereqs": [
+        "minecraft:husbandry/root"
+      ],
+      "criteria_count": 1,
+      "criteria": [
+        "silk_touch_nest"
+      ]
+    },
+    "minecraft:husbandry/tactical_fishing": {
+      "id": "minecraft:husbandry/tactical_fishing",
+      "tab": "husbandry",
+      "title_en": "Tactical Fishing",
+      "frame": "task",
+      "hidden": false,
+      "announce_to_chat": true,
+      "display_parent": "minecraft:husbandry/fishy_business",
+      "hard_prereqs": [],
+      "soft_prereqs": [
+        "minecraft:husbandry/fishy_business"
+      ],
+      "criteria_count": 4,
+      "criteria": [
+        "cod_bucket",
+        "pufferfish_bucket",
+        "salmon_bucket",
+        "tropical_fish_bucket"
+      ]
+    },
+    "minecraft:husbandry/tadpole_in_a_bucket": {
+      "id": "minecraft:husbandry/tadpole_in_a_bucket",
+      "tab": "husbandry",
+      "title_en": "Bukkit Bukkit",
+      "frame": "task",
+      "hidden": false,
+      "announce_to_chat": true,
+      "display_parent": "minecraft:husbandry/root",
+      "hard_prereqs": [],
+      "soft_prereqs": [
+        "minecraft:husbandry/root"
+      ],
+      "criteria_count": 1,
+      "criteria": [
+        "tadpole_bucket"
+      ]
+    },
+    "minecraft:husbandry/tame_an_animal": {
+      "id": "minecraft:husbandry/tame_an_animal",
+      "tab": "husbandry",
+      "title_en": "Best Friends Forever",
+      "frame": "task",
+      "hidden": false,
+      "announce_to_chat": true,
+      "display_parent": "minecraft:husbandry/root",
+      "hard_prereqs": [],
+      "soft_prereqs": [
+        "minecraft:husbandry/root"
+      ],
+      "criteria_count": 1,
+      "criteria": [
+        "tamed_animal"
+      ]
+    },
+    "minecraft:husbandry/uh_oh": {
+      "id": "minecraft:husbandry/uh_oh",
+      "tab": "husbandry",
+      "title_en": "Uh-Oh",
+      "frame": "task",
+      "hidden": false,
+      "announce_to_chat": true,
+      "display_parent": "minecraft:husbandry/root",
+      "hard_prereqs": [],
+      "soft_prereqs": [
+        "minecraft:husbandry/root"
+      ],
+      "criteria_count": 2,
+      "criteria": [
+        "give_tnt_directly",
+        "pick_up_dropped_tnt"
+      ]
+    },
+    "minecraft:husbandry/wax_off": {
+      "id": "minecraft:husbandry/wax_off",
+      "tab": "husbandry",
+      "title_en": "Wax Off",
+      "frame": "task",
+      "hidden": false,
+      "announce_to_chat": true,
+      "display_parent": "minecraft:husbandry/wax_on",
+      "hard_prereqs": [],
+      "soft_prereqs": [
+        "minecraft:husbandry/wax_on"
+      ],
+      "criteria_count": 1,
+      "criteria": [
+        "wax_off"
+      ]
+    },
+    "minecraft:husbandry/wax_on": {
+      "id": "minecraft:husbandry/wax_on",
+      "tab": "husbandry",
+      "title_en": "Wax On",
+      "frame": "task",
+      "hidden": false,
+      "announce_to_chat": true,
+      "display_parent": "minecraft:husbandry/safely_harvest_honey",
+      "hard_prereqs": [],
+      "soft_prereqs": [
+        "minecraft:husbandry/safely_harvest_honey"
+      ],
+      "criteria_count": 1,
+      "criteria": [
+        "wax_on"
+      ]
+    },
+    "minecraft:husbandry/whole_pack": {
+      "id": "minecraft:husbandry/whole_pack",
+      "tab": "husbandry",
+      "title_en": "The Whole Pack",
+      "frame": "challenge",
+      "hidden": false,
+      "announce_to_chat": true,
+      "display_parent": "minecraft:husbandry/tame_an_animal",
+      "hard_prereqs": [],
+      "soft_prereqs": [
+        "minecraft:husbandry/tame_an_animal"
+      ],
+      "criteria_count": 9,
+      "criteria": [
+        "minecraft:ashen",
+        "minecraft:black",
+        "minecraft:chestnut",
+        "minecraft:pale",
+        "minecraft:rusty",
+        "minecraft:snowy",
+        "minecraft:spotted",
+        "minecraft:striped",
+        "minecraft:woods"
+      ]
+    },
+    "minecraft:nether/all_effects": {
+      "id": "minecraft:nether/all_effects",
+      "tab": "nether",
+      "title_en": "How Did We Get Here?",
+      "frame": "challenge",
+      "hidden": true,
+      "announce_to_chat": true,
+      "display_parent": "minecraft:nether/all_potions",
+      "hard_prereqs": [
+        "minecraft:end/find_end_city",
+        "minecraft:nether/all_potions"
+      ],
+      "soft_prereqs": [],
+      "criteria_count": 1,
+      "criteria": [
+        "all_effects"
+      ]
+    },
+    "minecraft:nether/all_potions": {
+      "id": "minecraft:nether/all_potions",
+      "tab": "nether",
+      "title_en": "A Furious Cocktail",
+      "frame": "challenge",
+      "hidden": false,
+      "announce_to_chat": true,
+      "display_parent": "minecraft:nether/brew_potion",
+      "hard_prereqs": [],
+      "soft_prereqs": [
+        "minecraft:nether/brew_potion"
+      ],
+      "criteria_count": 1,
+      "criteria": [
+        "all_effects"
+      ]
+    },
+    "minecraft:nether/brew_potion": {
+      "id": "minecraft:nether/brew_potion",
+      "tab": "nether",
+      "title_en": "Local Brewery",
+      "frame": "task",
+      "hidden": false,
+      "announce_to_chat": true,
+      "display_parent": "minecraft:nether/obtain_blaze_rod",
+      "hard_prereqs": [],
+      "soft_prereqs": [
+        "minecraft:nether/obtain_blaze_rod"
+      ],
+      "criteria_count": 1,
+      "criteria": [
+        "potion"
+      ]
+    },
+    "minecraft:nether/charge_respawn_anchor": {
+      "id": "minecraft:nether/charge_respawn_anchor",
+      "tab": "nether",
+      "title_en": "Not Quite \"Nine\" Lives",
+      "frame": "task",
+      "hidden": false,
+      "announce_to_chat": true,
+      "display_parent": "minecraft:nether/obtain_crying_obsidian",
+      "hard_prereqs": [],
+      "soft_prereqs": [
+        "minecraft:nether/obtain_crying_obsidian"
+      ],
+      "criteria_count": 1,
+      "criteria": [
+        "charge_respawn_anchor"
+      ]
+    },
+    "minecraft:nether/create_beacon": {
+      "id": "minecraft:nether/create_beacon",
+      "tab": "nether",
+      "title_en": "Bring Home the Beacon",
+      "frame": "task",
+      "hidden": false,
+      "announce_to_chat": true,
+      "display_parent": "minecraft:nether/summon_wither",
+      "hard_prereqs": [
+        "minecraft:nether/summon_wither"
+      ],
+      "soft_prereqs": [],
+      "criteria_count": 1,
+      "criteria": [
+        "beacon"
+      ]
+    },
+    "minecraft:nether/create_full_beacon": {
+      "id": "minecraft:nether/create_full_beacon",
+      "tab": "nether",
+      "title_en": "Beaconator",
+      "frame": "goal",
+      "hidden": false,
+      "announce_to_chat": true,
+      "display_parent": "minecraft:nether/create_beacon",
+      "hard_prereqs": [
+        "minecraft:nether/create_beacon"
+      ],
+      "soft_prereqs": [],
+      "criteria_count": 1,
+      "criteria": [
+        "beacon"
+      ]
+    },
+    "minecraft:nether/distract_piglin": {
+      "id": "minecraft:nether/distract_piglin",
+      "tab": "nether",
+      "title_en": "Oooh, Shiny!",
+      "frame": "task",
+      "hidden": false,
+      "announce_to_chat": true,
+      "display_parent": "minecraft:nether/root",
+      "hard_prereqs": [
+        "minecraft:nether/root"
+      ],
+      "soft_prereqs": [],
+      "criteria_count": 2,
+      "criteria": [
+        "distract_piglin",
+        "distract_piglin_directly"
+      ]
+    },
+    "minecraft:nether/explore_nether": {
+      "id": "minecraft:nether/explore_nether",
+      "tab": "nether",
+      "title_en": "Hot Tourist Destinations",
+      "frame": "challenge",
+      "hidden": false,
+      "announce_to_chat": true,
+      "display_parent": "minecraft:nether/ride_strider",
+      "hard_prereqs": [
+        "minecraft:nether/root"
+      ],
+      "soft_prereqs": [
+        "minecraft:nether/ride_strider"
+      ],
+      "criteria_count": 5,
+      "criteria": [
+        "minecraft:basalt_deltas",
+        "minecraft:crimson_forest",
+        "minecraft:nether_wastes",
+        "minecraft:soul_sand_valley",
+        "minecraft:warped_forest"
+      ]
+    },
+    "minecraft:nether/fast_travel": {
+      "id": "minecraft:nether/fast_travel",
+      "tab": "nether",
+      "title_en": "Subspace Bubble",
+      "frame": "challenge",
+      "hidden": false,
+      "announce_to_chat": true,
+      "display_parent": "minecraft:nether/root",
+      "hard_prereqs": [
+        "minecraft:nether/root"
+      ],
+      "soft_prereqs": [],
+      "criteria_count": 1,
+      "criteria": [
+        "travelled"
+      ]
+    },
+    "minecraft:nether/find_bastion": {
+      "id": "minecraft:nether/find_bastion",
+      "tab": "nether",
+      "title_en": "Those Were the Days",
+      "frame": "task",
+      "hidden": false,
+      "announce_to_chat": true,
+      "display_parent": "minecraft:nether/root",
+      "hard_prereqs": [
+        "minecraft:nether/root"
+      ],
+      "soft_prereqs": [],
+      "criteria_count": 1,
+      "criteria": [
+        "bastion"
+      ]
+    },
+    "minecraft:nether/find_fortress": {
+      "id": "minecraft:nether/find_fortress",
+      "tab": "nether",
+      "title_en": "A Terrible Fortress",
+      "frame": "task",
+      "hidden": false,
+      "announce_to_chat": true,
+      "display_parent": "minecraft:nether/root",
+      "hard_prereqs": [
+        "minecraft:nether/root"
+      ],
+      "soft_prereqs": [],
+      "criteria_count": 1,
+      "criteria": [
+        "fortress"
+      ]
+    },
+    "minecraft:nether/get_wither_skull": {
+      "id": "minecraft:nether/get_wither_skull",
+      "tab": "nether",
+      "title_en": "Spooky Scary Skeleton",
+      "frame": "task",
+      "hidden": false,
+      "announce_to_chat": true,
+      "display_parent": "minecraft:nether/find_fortress",
+      "hard_prereqs": [
+        "minecraft:nether/find_fortress"
+      ],
+      "soft_prereqs": [],
+      "criteria_count": 1,
+      "criteria": [
+        "wither_skull"
+      ]
+    },
+    "minecraft:nether/loot_bastion": {
+      "id": "minecraft:nether/loot_bastion",
+      "tab": "nether",
+      "title_en": "War Pigs",
+      "frame": "task",
+      "hidden": false,
+      "announce_to_chat": true,
+      "display_parent": "minecraft:nether/find_bastion",
+      "hard_prereqs": [
+        "minecraft:nether/find_bastion"
+      ],
+      "soft_prereqs": [],
+      "criteria_count": 4,
+      "criteria": [
+        "loot_bastion_bridge",
+        "loot_bastion_hoglin_stable",
+        "loot_bastion_other",
+        "loot_bastion_treasure"
+      ]
+    },
+    "minecraft:nether/netherite_armor": {
+      "id": "minecraft:nether/netherite_armor",
+      "tab": "nether",
+      "title_en": "Cover Me in Debris",
+      "frame": "challenge",
+      "hidden": false,
+      "announce_to_chat": true,
+      "display_parent": "minecraft:nether/obtain_ancient_debris",
+      "hard_prereqs": [
+        "minecraft:nether/root"
+      ],
+      "soft_prereqs": [
+        "minecraft:nether/obtain_ancient_debris"
+      ],
+      "criteria_count": 1,
+      "criteria": [
+        "netherite_armor"
+      ]
+    },
+    "minecraft:nether/obtain_ancient_debris": {
+      "id": "minecraft:nether/obtain_ancient_debris",
+      "tab": "nether",
+      "title_en": "Hidden in the Depths",
+      "frame": "task",
+      "hidden": false,
+      "announce_to_chat": true,
+      "display_parent": "minecraft:nether/root",
+      "hard_prereqs": [
+        "minecraft:nether/root"
+      ],
+      "soft_prereqs": [],
+      "criteria_count": 1,
+      "criteria": [
+        "ancient_debris"
+      ]
+    },
+    "minecraft:nether/obtain_blaze_rod": {
+      "id": "minecraft:nether/obtain_blaze_rod",
+      "tab": "nether",
+      "title_en": "Into Fire",
+      "frame": "task",
+      "hidden": false,
+      "announce_to_chat": true,
+      "display_parent": "minecraft:nether/find_fortress",
+      "hard_prereqs": [
+        "minecraft:nether/find_fortress"
+      ],
+      "soft_prereqs": [],
+      "criteria_count": 1,
+      "criteria": [
+        "blaze_rod"
+      ]
+    },
+    "minecraft:nether/obtain_crying_obsidian": {
+      "id": "minecraft:nether/obtain_crying_obsidian",
+      "tab": "nether",
+      "title_en": "Who is Cutting Onions?",
+      "frame": "task",
+      "hidden": false,
+      "announce_to_chat": true,
+      "display_parent": "minecraft:nether/root",
+      "hard_prereqs": [],
+      "soft_prereqs": [
+        "minecraft:nether/root"
+      ],
+      "criteria_count": 1,
+      "criteria": [
+        "crying_obsidian"
+      ]
+    },
+    "minecraft:nether/return_to_sender": {
+      "id": "minecraft:nether/return_to_sender",
+      "tab": "nether",
+      "title_en": "Return to Sender",
+      "frame": "challenge",
+      "hidden": false,
+      "announce_to_chat": true,
+      "display_parent": "minecraft:nether/root",
+      "hard_prereqs": [
+        "minecraft:nether/root"
+      ],
+      "soft_prereqs": [],
+      "criteria_count": 1,
+      "criteria": [
+        "killed_ghast"
+      ]
+    },
+    "minecraft:nether/ride_strider": {
+      "id": "minecraft:nether/ride_strider",
+      "tab": "nether",
+      "title_en": "This Boat Has Legs",
+      "frame": "task",
+      "hidden": false,
+      "announce_to_chat": true,
+      "display_parent": "minecraft:nether/root",
+      "hard_prereqs": [
+        "minecraft:nether/root"
+      ],
+      "soft_prereqs": [],
+      "criteria_count": 1,
+      "criteria": [
+        "used_warped_fungus_on_a_stick"
+      ]
+    },
+    "minecraft:nether/ride_strider_in_overworld_lava": {
+      "id": "minecraft:nether/ride_strider_in_overworld_lava",
+      "tab": "nether",
+      "title_en": "Feels Like Home",
+      "frame": "task",
+      "hidden": false,
+      "announce_to_chat": true,
+      "display_parent": "minecraft:nether/ride_strider",
+      "hard_prereqs": [
+        "minecraft:nether/root"
+      ],
+      "soft_prereqs": [
+        "minecraft:nether/ride_strider"
+      ],
+      "criteria_count": 1,
+      "criteria": [
+        "ride_entity_distance"
+      ]
+    },
+    "minecraft:nether/root": {
+      "id": "minecraft:nether/root",
+      "tab": "nether",
+      "title_en": "Nether",
+      "frame": "task",
+      "hidden": false,
+      "announce_to_chat": false,
+      "display_parent": null,
+      "hard_prereqs": [
+        "minecraft:story/enter_the_nether"
+      ],
+      "soft_prereqs": [],
+      "criteria_count": 1,
+      "criteria": [
+        "entered_nether"
+      ]
+    },
+    "minecraft:nether/summon_wither": {
+      "id": "minecraft:nether/summon_wither",
+      "tab": "nether",
+      "title_en": "Withering Heights",
+      "frame": "task",
+      "hidden": false,
+      "announce_to_chat": true,
+      "display_parent": "minecraft:nether/get_wither_skull",
+      "hard_prereqs": [
+        "minecraft:nether/get_wither_skull"
+      ],
+      "soft_prereqs": [],
+      "criteria_count": 1,
+      "criteria": [
+        "summoned"
+      ]
+    },
+    "minecraft:nether/uneasy_alliance": {
+      "id": "minecraft:nether/uneasy_alliance",
+      "tab": "nether",
+      "title_en": "Uneasy Alliance",
+      "frame": "challenge",
+      "hidden": false,
+      "announce_to_chat": true,
+      "display_parent": "minecraft:nether/return_to_sender",
+      "hard_prereqs": [
+        "minecraft:nether/root"
+      ],
+      "soft_prereqs": [
+        "minecraft:nether/return_to_sender"
+      ],
+      "criteria_count": 1,
+      "criteria": [
+        "killed_ghast"
+      ]
+    },
+    "minecraft:story/cure_zombie_villager": {
+      "id": "minecraft:story/cure_zombie_villager",
+      "tab": "story",
+      "title_en": "Zombie Doctor",
+      "frame": "goal",
+      "hidden": false,
+      "announce_to_chat": true,
+      "display_parent": "minecraft:story/enter_the_nether",
+      "hard_prereqs": [],
+      "soft_prereqs": [
+        "minecraft:story/enter_the_nether"
+      ],
+      "criteria_count": 1,
+      "criteria": [
+        "cured_zombie"
+      ]
+    },
+    "minecraft:story/deflect_arrow": {
+      "id": "minecraft:story/deflect_arrow",
+      "tab": "story",
+      "title_en": "Not Today, Thank You",
+      "frame": "task",
+      "hidden": false,
+      "announce_to_chat": true,
+      "display_parent": "minecraft:story/obtain_armor",
+      "hard_prereqs": [],
+      "soft_prereqs": [
+        "minecraft:story/obtain_armor"
+      ],
+      "criteria_count": 1,
+      "criteria": [
+        "deflected_projectile"
+      ]
+    },
+    "minecraft:story/enchant_item": {
+      "id": "minecraft:story/enchant_item",
+      "tab": "story",
+      "title_en": "Enchanter",
+      "frame": "task",
+      "hidden": false,
+      "announce_to_chat": true,
+      "display_parent": "minecraft:story/mine_diamond",
+      "hard_prereqs": [],
+      "soft_prereqs": [
+        "minecraft:story/mine_diamond"
+      ],
+      "criteria_count": 1,
+      "criteria": [
+        "enchanted_item"
+      ]
+    },
+    "minecraft:story/enter_the_end": {
+      "id": "minecraft:story/enter_the_end",
+      "tab": "story",
+      "title_en": "The End?",
+      "frame": "task",
+      "hidden": false,
+      "announce_to_chat": true,
+      "display_parent": "minecraft:story/follow_ender_eye",
+      "hard_prereqs": [],
+      "soft_prereqs": [
+        "minecraft:story/follow_ender_eye"
+      ],
+      "criteria_count": 1,
+      "criteria": [
+        "entered_end"
+      ]
+    },
+    "minecraft:story/enter_the_nether": {
+      "id": "minecraft:story/enter_the_nether",
+      "tab": "story",
+      "title_en": "We Need to Go Deeper",
+      "frame": "task",
+      "hidden": false,
+      "announce_to_chat": true,
+      "display_parent": "minecraft:story/form_obsidian",
+      "hard_prereqs": [],
+      "soft_prereqs": [
+        "minecraft:story/form_obsidian"
+      ],
+      "criteria_count": 1,
+      "criteria": [
+        "entered_nether"
+      ]
+    },
+    "minecraft:story/follow_ender_eye": {
+      "id": "minecraft:story/follow_ender_eye",
+      "tab": "story",
+      "title_en": "Eye Spy",
+      "frame": "task",
+      "hidden": false,
+      "announce_to_chat": true,
+      "display_parent": "minecraft:story/enter_the_nether",
+      "hard_prereqs": [],
+      "soft_prereqs": [
+        "minecraft:story/enter_the_nether"
+      ],
+      "criteria_count": 1,
+      "criteria": [
+        "in_stronghold"
+      ]
+    },
+    "minecraft:story/form_obsidian": {
+      "id": "minecraft:story/form_obsidian",
+      "tab": "story",
+      "title_en": "Ice Bucket Challenge",
+      "frame": "task",
+      "hidden": false,
+      "announce_to_chat": true,
+      "display_parent": "minecraft:story/lava_bucket",
+      "hard_prereqs": [],
+      "soft_prereqs": [
+        "minecraft:story/lava_bucket"
+      ],
+      "criteria_count": 1,
+      "criteria": [
+        "obsidian"
+      ]
+    },
+    "minecraft:story/iron_tools": {
+      "id": "minecraft:story/iron_tools",
+      "tab": "story",
+      "title_en": "Isn't It Iron Pick?",
+      "frame": "task",
+      "hidden": false,
+      "announce_to_chat": true,
+      "display_parent": "minecraft:story/smelt_iron",
+      "hard_prereqs": [],
+      "soft_prereqs": [
+        "minecraft:story/smelt_iron"
+      ],
+      "criteria_count": 1,
+      "criteria": [
+        "iron_pickaxe"
+      ]
+    },
+    "minecraft:story/lava_bucket": {
+      "id": "minecraft:story/lava_bucket",
+      "tab": "story",
+      "title_en": "Hot Stuff",
+      "frame": "task",
+      "hidden": false,
+      "announce_to_chat": true,
+      "display_parent": "minecraft:story/smelt_iron",
+      "hard_prereqs": [],
+      "soft_prereqs": [
+        "minecraft:story/smelt_iron"
+      ],
+      "criteria_count": 1,
+      "criteria": [
+        "lava_bucket"
+      ]
+    },
+    "minecraft:story/mine_diamond": {
+      "id": "minecraft:story/mine_diamond",
+      "tab": "story",
+      "title_en": "Diamonds!",
+      "frame": "task",
+      "hidden": false,
+      "announce_to_chat": true,
+      "display_parent": "minecraft:story/iron_tools",
+      "hard_prereqs": [],
+      "soft_prereqs": [
+        "minecraft:story/iron_tools"
+      ],
+      "criteria_count": 1,
+      "criteria": [
+        "diamond"
+      ]
+    },
+    "minecraft:story/mine_stone": {
+      "id": "minecraft:story/mine_stone",
+      "tab": "story",
+      "title_en": "Stone Age",
+      "frame": "task",
+      "hidden": false,
+      "announce_to_chat": true,
+      "display_parent": "minecraft:story/root",
+      "hard_prereqs": [],
+      "soft_prereqs": [
+        "minecraft:story/root"
+      ],
+      "criteria_count": 1,
+      "criteria": [
+        "get_stone"
+      ]
+    },
+    "minecraft:story/obtain_armor": {
+      "id": "minecraft:story/obtain_armor",
+      "tab": "story",
+      "title_en": "Suit Up",
+      "frame": "task",
+      "hidden": false,
+      "announce_to_chat": true,
+      "display_parent": "minecraft:story/smelt_iron",
+      "hard_prereqs": [],
+      "soft_prereqs": [
+        "minecraft:story/smelt_iron"
+      ],
+      "criteria_count": 4,
+      "criteria": [
+        "iron_boots",
+        "iron_chestplate",
+        "iron_helmet",
+        "iron_leggings"
+      ]
+    },
+    "minecraft:story/root": {
+      "id": "minecraft:story/root",
+      "tab": "story",
+      "title_en": "Minecraft",
+      "frame": "task",
+      "hidden": false,
+      "announce_to_chat": false,
+      "display_parent": null,
+      "hard_prereqs": [],
+      "soft_prereqs": [],
+      "criteria_count": 1,
+      "criteria": [
+        "crafting_table"
+      ]
+    },
+    "minecraft:story/shiny_gear": {
+      "id": "minecraft:story/shiny_gear",
+      "tab": "story",
+      "title_en": "Cover Me with Diamonds",
+      "frame": "task",
+      "hidden": false,
+      "announce_to_chat": true,
+      "display_parent": "minecraft:story/mine_diamond",
+      "hard_prereqs": [],
+      "soft_prereqs": [
+        "minecraft:story/mine_diamond"
+      ],
+      "criteria_count": 4,
+      "criteria": [
+        "diamond_boots",
+        "diamond_chestplate",
+        "diamond_helmet",
+        "diamond_leggings"
+      ]
+    },
+    "minecraft:story/smelt_iron": {
+      "id": "minecraft:story/smelt_iron",
+      "tab": "story",
+      "title_en": "Acquire Hardware",
+      "frame": "task",
+      "hidden": false,
+      "announce_to_chat": true,
+      "display_parent": "minecraft:story/upgrade_tools",
+      "hard_prereqs": [],
+      "soft_prereqs": [
+        "minecraft:story/upgrade_tools"
+      ],
+      "criteria_count": 1,
+      "criteria": [
+        "iron"
+      ]
+    },
+    "minecraft:story/upgrade_tools": {
+      "id": "minecraft:story/upgrade_tools",
+      "tab": "story",
+      "title_en": "Getting an Upgrade",
+      "frame": "task",
+      "hidden": false,
+      "announce_to_chat": true,
+      "display_parent": "minecraft:story/mine_stone",
+      "hard_prereqs": [],
+      "soft_prereqs": [
+        "minecraft:story/mine_stone"
+      ],
+      "criteria_count": 1,
+      "criteria": [
+        "stone_pickaxe"
+      ]
+    }
+  }
+}

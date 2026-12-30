@@ -1,0 +1,45 @@
+FROM ubuntu:24.04
+
+ARG DEBIAN_FRONTEND=noninteractive
+
+RUN apt-get update -qq && apt-get install -y -qq --no-install-recommends \
+    ca-certificates curl gcc g++ make pkg-config \
+    python3 python3-pip python3-venv \
+    libglib2.0-0 libgl1 \
+    && rm -rf /var/lib/apt/lists/*
+
+# Generic Python numeric/image/signal stack only (ZERO MC-specific packages)
+RUN python3 -m venv /opt/venv && \
+    /opt/venv/bin/pip install --no-cache-dir \
+      numpy pillow scipy opencv-python-headless
+
+# Install offline Rust toolchain into read-only /opt/toolchain
+ENV RUSTUP_HOME=/opt/toolchain/rustup \
+    CARGO_HOME=/opt/toolchain/cargo \
+    PATH="/opt/toolchain/cargo/bin:/opt/venv/bin:${PATH}"
+
+RUN mkdir -p /opt/toolchain && \
+    curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | \
+      sh -s -- -y --no-modify-path --profile minimal --default-toolchain stable
+
+# Vendor strictly generic crates & pre-warm release build cache for 1-3s offline builds
+COPY sandbox_kit/ /opt/sandbox_kit/
+RUN mkdir -p /opt/toolchain/cargo /opt/sandbox_kit/rust_template/.cargo && \
+    cd /opt/sandbox_kit/rust_template && \
+    cargo vendor /opt/toolchain/vendor && \
+    printf '[net]\noffline = true\n[source.crates-io]\nreplace-with = "vendored-sources"\n[source.vendored-sources]\ndirectory = "/opt/toolchain/vendor"\n' > /opt/sandbox_kit/rust_template/.cargo/config.toml && \
+    cp /opt/sandbox_kit/rust_template/.cargo/config.toml /opt/toolchain/cargo/config.toml && \
+    cargo build --release --offline && \
+    chmod -R a+rX /opt/toolchain /opt/sandbox_kit /opt/venv
+
+# Non-root untrusted sandbox user (uid=10001); CARGO_HOME points to writable /tmp for lockfiles under --read-only rootfs
+RUN useradd -m -u 10001 -s /bin/bash agent && \
+    mkdir -p /workspace && chown -R agent:agent /workspace
+
+ENV CARGO_HOME=/tmp/cargo_home \
+    CARGO_NET_OFFLINE=true \
+    CARGO_SOURCE_CRATES_IO_REPLACE_WITH=vendored-sources \
+    CARGO_SOURCE_VENDORED_SOURCES_DIRECTORY=/opt/toolchain/vendor
+USER agent
+WORKDIR /workspace
+CMD ["sleep", "infinity"]

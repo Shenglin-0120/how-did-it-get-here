@@ -1,0 +1,25 @@
+FROM ubuntu:24.04
+
+ARG DEBIAN_FRONTEND=noninteractive
+
+RUN apt-get update -qq && apt-get install -y -qq --no-install-recommends \
+    ca-certificates curl gcc make \
+    xvfb x11-utils dmz-cursor-theme \
+    libx11-dev libxext-dev libxtst-dev libxi-dev libxrandr-dev libxcursor-dev libxinerama-dev libxfixes-dev \
+    libgl1-mesa-dri libglx-mesa0 libgl1 libegl1 libegl-mesa0 libgles2 libglu1-mesa \
+    libvulkan1 mesa-vulkan-drivers vulkan-tools \
+    pulseaudio pulseaudio-utils libpulse-dev libopenal1 \
+    python3 python3-pil python3-numpy \
+    && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /opt/gethere
+COPY native/ /opt/gethere/native/
+COPY gethere/ /opt/gethere/gethere/
+COPY docker/entrypoint_world.sh /opt/gethere/entrypoint_world.sh
+
+RUN make -C /opt/gethere/native all && \
+    chmod +x /opt/gethere/entrypoint_world.sh && \
+    mkdir -p /etc/openal && \
+    printf '[general]\ndrivers = pulse\nchannels = stereo\nfrequency = 48000\nhrtf = true\n' > /etc/openal/alsoft.conf
+
+ENTRYPOINT ["/opt/gethere/entrypoint_world.sh"]

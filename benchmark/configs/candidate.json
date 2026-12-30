@@ -1,0 +1,68 @@
+{
+  "status": "proposed",
+  "version": "0.4",
+  "minecraft_java": "26.4.1",
+  "systems": 3,
+  "worlds_per_system": 5,
+  "wall_seconds_per_trial": 10800,
+  "targets": [
+    {
+      "id": "minecraft:story/upgrade_tools",
+      "title_en": "Getting an Upgrade"
+    },
+    {
+      "id": "minecraft:husbandry/plant_seed",
+      "title_en": "A Seedy Place"
+    },
+    {
+      "id": "minecraft:adventure/sleep_in_bed",
+      "title_en": "Sweet Dreams"
+    },
+    {
+      "id": "minecraft:husbandry/breed_an_animal",
+      "title_en": "The Parrots and the Bats"
+    },
+    {
+      "id": "minecraft:adventure/kill_a_mob",
+      "title_en": "Monster Hunter"
+    },
+    {
+      "id": "minecraft:adventure/shoot_arrow",
+      "title_en": "Take Aim"
+    },
+    {
+      "id": "minecraft:husbandry/fishy_business",
+      "title_en": "Fishy Business"
+    },
+    {
+      "id": "minecraft:husbandry/tactical_fishing",
+      "title_en": "Tactical Fishing"
+    },
+    {
+      "id": "minecraft:story/lava_bucket",
+      "title_en": "Hot Stuff"
+    },
+    {
+      "id": "minecraft:story/smelt_iron",
+      "title_en": "Acquire Hardware"
+    },
+    {
+      "id": "minecraft:story/form_obsidian",
+      "title_en": "Ice Bucket Challenge"
+    },
+    {
+      "id": "minecraft:story/enter_the_nether",
+      "title_en": "We Need to Go Deeper"
+    }
+  ],
+  "world_set": "GetHere Eval Worlds v1",
+  "world_ids": [
+    "S01",
+    "S02",
+    "S03",
+    "S04",
+    "S05"
+  ],
+  "track_all_advancements": true,
+  "stop_on_single_target": true
+}

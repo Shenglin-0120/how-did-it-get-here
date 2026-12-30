@@ -1,0 +1,151 @@
+# Running GetHere
+
+Run the commands below from `benchmark/`. Use a short, absolute path outside the checkout for the working data. The default is `/var/lib/gethere`. The examples use `$DATA` so that one host can keep several installations separate.
+
+## Preview a study
+
+Python 3.11 on macOS or Linux is sufficient for planning. No game, credentials, or containers are required.
+
+```sh
+python3 -B -m gethere plan --config configs/primary_v1.json
+python3 -B -m gethere batch --config configs/primary_v1.json --jobs 3
+python3 -B -m gethere batch --config configs/acceptance_s01_iron.json --jobs 3
+python3 -B -m unittest discover -s tests
+```
+
+| Configuration | Scope |
+| --- | --- |
+| [`primary_v1.json`](configs/primary_v1.json) | Frozen task order, five world IDs, three adapter names and a 10,800 second budget per trial. Each adapter has its own queue. |
+| [`acceptance_s01_iron.json`](configs/acceptance_s01_iron.json) | Unscored 15-minute check on S01 for each selected adapter. S01 has also been used for engineering tests. |
+| [`candidate.json`](configs/candidate.json) | Default unscored example with a shared queue. |
+
+`plan --out FILE` exports the expanded matrix to a new file. Only batch manifests marked `group=primary` and `status=frozen` produce scored trials. The raw manifest bytes determine `primary_sha256`. Record the selected models, CLI versions and host settings alongside this identifier. The manifest identifies adapters by name and does not pin their executables.
+
+`run`, `batch` and `resume` preview unless you add `--execute`. **`smoke` and `preflight` launch real game processes immediately.** The offline test suite uses synthetic fixtures. Linux enables the inotify test. FFmpeg with libx264 and libopus enables the recording test.
+
+## Prepare a Linux host
+
+Use a dedicated Linux x86-64 host with Python 3.11+, cgroup v2, Docker, NVIDIA container support, `nvidia-smi`, and host FFmpeg and ffprobe. The live recorder needs `av1_nvenc` and `libopus`. The operator runs the live commands as root to manage container mounts, process observation and private run directories. Use trusted source code, settings, plugins and world verification scripts.
+
+Build the images from the benchmark directory. Docker uses the source allowlist in [`.dockerignore`](.dockerignore).
+
+```sh
+docker build -f docker/Dockerfile.world -t gethere-world:latest .
+docker build -f docker/Dockerfile.agent -t gethere-agent:latest .
+docker build --network=none -f docker/Dockerfile.runtime -t gethere-world:runtime-v1 .
+```
+
+Use your authorized Minecraft installation. Review the [Minecraft EULA](https://www.minecraft.net/eula) before preparing the game. Only proceed if you accept it. The world preparation and dedicated server scripts write `eula=true`. The cache helper retrieves the official Linux game files and runtime. Keep this data outside Git.
+
+```sh
+DATA=/var/lib/gethere
+sudo install -d -m 0700 "$DATA"
+sudo python3 -B -m gethere.mc_downloader --version 26.4.1 --cache-dir "$DATA/mc_cache"
+sudo python3 -B -m gethere.seed_manager \
+  --launch-meta "$DATA/mc_cache/versions/26.4.1/launch_meta.json" \
+  --seed 42 --difficulty easy --out "$DATA/seeds/seed_42_easy"
+```
+
+### Check the game without a model
+
+```sh
+sudo python3 -B -m gethere --base "$DATA" smoke --budget 10s --with-resume
+sudo python3 -B -m gethere --base "$DATA" preflight --jobs 1
+```
+
+Both commands use the disposable DEV42 world. The smoke adapter writes and executes a small counter program, reads a screenshot and restores a checkpoint. Expect two unscored timeouts with counter values 1 and 2. Preflight exercises motion, input, audio, recording and sandbox isolation. The live runner repeats preflight with the requested parallelism before model trials.
+
+The default CPU layout takes groups of four from the allowed logical CPUs, assigning three to each world and one to its sandbox. It reserves one to four additional CPUs for the controller and encoders. One default slot needs at least five logical CPUs, three need thirteen, and the runner supports up to five slots.
+
+To override the layout, add a top-level `cpu` object to the same local settings JSON as your adapters. Use distinct logical IDs available to the operator. This example defines one slot.
+
+```json
+{
+  "cpu": {
+    "control": [0, 1],
+    "slots": [{"world": [2, 3, 4], "agent": [5]}]
+  }
+}
+```
+
+Use the same data directory and layout for concurrent processes sharing a host. Slot locks live in that directory. Pass `--settings FILE` before the subcommand, including for preflight. Each run records the actual CPU assignment in `driver/protocol.json`.
+
+## Configure model trials
+
+Model trials require the separate **GetHere Eval Worlds v1** package. The repository contains the expected manifest digest and trial definitions only. With the trusted package, put its release metadata, validator and supporting files in `release/`, then extract its saved templates under `frozen/`.
+
+```text
+$DATA/
+  mc_cache/versions/26.4.1/launch_meta.json
+  seeds/seed_42_easy/level.dat
+  eval_worlds_v1/
+    release/                 freeze.json, verify.py, derive.py, and supporting files
+    frozen/templates/        S01/ through S05/
+```
+
+The runner checks the release and saved files before play. Generating new worlds with the same numeric seeds can produce different save bytes. Each measured attempt starts from a copy. Native world simulation can still diverge between runs.
+
+Set up a dedicated CLI container and login mounts as described in the [adapter guide](gethere/adapters/README.md). Keep the JSON settings file and all credentials outside the checkout. The following commands check the local setup and preview a batch.
+
+```sh
+SETTINGS=/etc/gethere/settings.json
+sudo python3 -B -m gethere --base "$DATA" --settings "$SETTINGS" check
+python3 -B -m gethere --base "$DATA" --settings "$SETTINGS" \
+  batch --config configs/primary_v1.json --jobs 3 --retries 2
+```
+
+`check` validates the templates and all three built-in CLI installations. It makes no model request and cannot confirm login validity. To run the batch, use operator privileges and append `--execute`. Begin with the unscored acceptance configuration if you need to verify live access. A single `run` is always unscored.
+
+### Scheduling and outcomes
+
+- The clock starts at playable release. CLI startup, inference, code execution, recovery and deaths consume the same wall budget. The runner sends one advancement title in a fixed sentence. Each CLI retains its own system behavior and device instructions.
+- The primary batch assigns one slot per adapter. A finished trial frees its slot immediately. `--start-before` takes an ISO 8601 timestamp with UTC offset and limits new dispatches, including retries. Active trials keep their original deadline.
+- To continue a settled primary batch, use the same manifest and slot order with `--continue-batch BATCH_DIRECTORY_NAME`. Inspect the preview before execution. The runner carries forward attempt counts and skips all scored outcomes, including valid failures. Use the latest closed batch as the parent.
+- Inspect `summary.json` for `halted`, `suspended`, `reviews` and unstarted work. Preserve `plan.json` and `attempts.jsonl` with each batch.
+
+| Outcome | Treatment |
+| --- | --- |
+| `SUCCESS` | The save confirms the target within budget. |
+| `TIMEOUT` / `AGENT_FAILED` | Counted failures in a primary trial. The latter indicates an early normal exit after console use. |
+| `INVALID_SERVICE` / `INVALID_CLI` | Excluded attempts. Batch mode allows up to two retries from the original world. Repeated failures can suspend the affected queue. |
+| `REVIEW_REQUIRED` | Early normal exit with zero console calls and no confirmed failure. Review the attempt before proceeding. |
+| `INVALID_ENV` / `INVALID_PROTOCOL` / `CANCELLED` | Excluded. Inspect the batch and host logs before rescheduling. |
+
+## Inspect a run
+
+Set `RUN` to a settled attempt directory under `$DATA/runs/`. Choose a cumulative timestamp inside that attempt.
+
+```sh
+sudo python3 -B -m gethere verify "$RUN"
+sudo python3 -B -m gethere usage "$RUN"
+sudo python3 -B -m gethere inspect "$RUN" --at-ms 5000
+```
+
+| Evidence | Interpretation |
+| --- | --- |
+| `status.json` | Phase, verdict, wall time, usage coverage and eligibility. Select `included=true` for scored results. Account for retries separately when reporting cost. |
+| `driver/protocol.json` and `driver/adapter.json` | Task prompt, model, timing, code and executable identifiers, host and preflight information where available. |
+| `driver/timeline.jsonl` | Merged console, input, advancement, health and file events on the cumulative match clock. |
+| `driver/observations/` and `driver/objects/` | Commands, text and screenshots returned by the console, plus observed file versions indexed by digest. |
+| `world_state/telemetry/judge_summary.json` | Provisional events and saved advancement evidence. Graph annotations are for analysis only. |
+| `recording/` | Five-minute MKV segments, frame and audio maps, segment hashes and recording health. |
+| `checkpoint/` | Restorable state for eligible, settled attempts. |
+
+`inspect` returns a video path, seek offset and nearby events. The host uses `CLOCK_MONOTONIC_RAW` and an explicit UTC anchor. The recorder resamples to 1280 × 720 at 30 FPS with AV1 NVENC CQ 36 and 48 kHz stereo Opus. Capture rate, image changes and game render FPS are distinct. Allow 300,000 bytes per second per stream for recording, a 4 GiB reserve, and extra space for saves, screenshots and traces.
+
+Check `recording_complete` and `analysis_eligible` before comparing traces. File monitoring covers the sandbox workspace and selected temporary files. Short-lived processes or rapidly overwritten files may escape observation. Review archived commands, images, generated code and logs before sharing them.
+
+### Token coverage
+
+`tokens.total_tokens` adds input including reported cache activity and output including reported reasoning once. Missing fields remain `null`. `calls` counts console operations. Provider request counts can differ. Counts depend on the model tokenizer, image encoding and caching policy.
+
+The `usage` command recomputes totals from the recorded adapter stream. `reconciled` means samples agree with the final summary. `observed` means samples are available without a final cross-check. `summary_only`, `partial`, `missing` and `mismatch` flag other coverage conditions. Hidden retries and unfinished requests can escape observation even with zero known gaps. Check coverage separately from trace eligibility.
+
+### Extend a trial
+
+```sh
+sudo python3 -B -m gethere --base "$DATA" --settings "$SETTINGS" \
+  resume --from "$RUN" --mode fresh --additional-budget 2h
+```
+
+This previews a continuation. A valid settled checkpoint restores the world, player, client options and workspace into a fresh session with the same model and adapter. A three-hour timeout extended by two hours has a five-hour cumulative limit. The parent score stays unchanged. The runtime does not preserve native CLI memory, temporary files, or arbitrary mid-run crash state.

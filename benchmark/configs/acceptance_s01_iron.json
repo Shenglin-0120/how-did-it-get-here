@@ -1,0 +1,7 @@
+{
+  "group": "acceptance",
+  "minecraft_java": "26.4.1",
+  "wall_seconds_per_trial": 900,
+  "world_ids": ["S01"],
+  "targets": [{"id":"minecraft:story/smelt_iron", "title_en":"Acquire Hardware"}]
+}

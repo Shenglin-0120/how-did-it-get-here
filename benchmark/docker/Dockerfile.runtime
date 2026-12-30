@@ -1,0 +1,6 @@
+# Offline extension of the existing verified world image. Keep latest untouched.
+FROM gethere-world:latest
+COPY native/ /opt/gethere/native/
+COPY gethere/judge_d.py gethere/match_clock.py /opt/gethere/gethere/
+COPY docker/entrypoint_world.sh /opt/gethere/entrypoint_world.sh
+RUN chmod 755 /opt/gethere/entrypoint_world.sh && make -B -C /opt/gethere/native all
