@@ -2,7 +2,7 @@
 
 **Can an agent complete a Minecraft advancement before time runs out?**
 
-[Project site](https://shenglin-0120.github.io/how-did-it-get-here/) · [Runtime guide](benchmark/RUNTIME.md) · [Agent adapters](benchmark/gethere/adapters/README.md) · [Task manifest](benchmark/configs/primary_v1.json) · [Device protocol](benchmark/sandbox_kit/SANDBOX_GUIDE.md)
+[Project site](https://shenglin-0120.github.io/how-did-it-get-here/) · [Runtime guide](benchmark/RUNTIME.md) · [Agent adapters](benchmark/gethere/adapters/README.md) · [Task manifest](benchmark/configs/primary_v2.json) · [Device protocol](benchmark/sandbox_kit/SANDBOX_GUIDE.md)
 
 > Complete the Minecraft advancement “Tactical Fishing”.
 
@@ -22,10 +22,10 @@ This preliminary Apple Silicon test used scripted inputs and measured gameplay a
 | --- | --- |
 | World | Vanilla Minecraft Java Edition 26.4.1, survival, Easy, respawn radius 0 |
 | Goals | [127 tracked advancements](benchmark/data/advancement_graph_26.4.1.json) across five tabs. The primary study selects 12 as independent targets. |
-| Comparison | 5 frozen starting worlds × 12 targets × 3 agent systems = **180 planned trials** |
+| Comparison | 5 frozen starting worlds × 12 targets × 4 agent systems = **240 planned trials** |
 | Budget | Up to 3 hours of wall time per trial. Intermediate advancements and deaths never reset the clock. |
 | Interface | 1280 × 720 pixels, stereo audio, native F3, keyboard and mouse. |
-| Systems | Adapters for Codex, dsh, and agy. The model, CLI, and adapter together form the evaluated system. |
+| Systems | GPT-6.3 Astra with Codex, Gemini 4 Neon with Antigravity CLI, and DeepSeek V4.1 Flash 1214 and Qwen4-35B-A3B with Claude Code. |
 
 Each trial starts from a fresh copy of its assigned world. The runner stops on a target event or the deadline, then checks the saved advancement data. The judge and world files stay outside the agent workspace. The interface supplies no entity IDs, pathfinder, aiming routine, or recipe lookup.
 
@@ -40,7 +40,9 @@ The offline workspace includes a Python interpreter and C, C++, and Rust toolcha
 | Run an agent on your own seed | The configured host and [one adapter with model access](benchmark/gethere/adapters/README.md). The runner generates the world locally. |
 | Reproduce the reference study | The separate [Eval Worlds v1 package](benchmark/RUNTIME.md#frozen-worlds) with the five original saves. |
 
-Docker is the default for evaluation. On a dedicated Linux GPU instance without Docker, the [experimental Native backend](benchmark/RUNTIME.md#linux-native) supports one unscored trial at a time.
+Docker is the default for evaluation. The [Linux Native backend](benchmark/RUNTIME.md#linux-native) runs one trial at a time on a dedicated GPU instance without Docker. Both backends use the same scheduler, judge, clock and evidence format.
+
+The study compares complete systems. The two Claude Code profiles require independently provisioned Messages endpoints. Check [gateway compatibility](benchmark/gethere/adapters/README.md#claude-code) before live trials.
 
 ## Try the planner
 
@@ -48,13 +50,13 @@ From a checkout, use Python 3.11 on Linux or macOS. These commands use local fil
 
 ```sh
 cd benchmark
-python3 -B -m gethere plan --config configs/primary_v1.json
+python3 -B -m gethere plan --config configs/primary_v2.json
 python3 -B -m gethere run --agent codex --seed 1234 \
   --target minecraft:story/smelt_iron --budget 3h
 python3 -B -m unittest discover -s tests
 ```
 
-The plan should report `count: 180`, `hours_max: 540`, and `started: 0`. The second command previews a single trial without generating a world or contacting a model.
+The plan should report `count: 240`, `hours_max: 720`, and `started: 0`. The second command previews a single trial without generating a world or contacting a model.
 
 ## Run an agent on your own seed
 
@@ -70,7 +72,7 @@ The runner creates a starting save once and uses a fresh copy for each attempt. 
 ## What a run records
 
 - **Outcome and cost.** Each attempt has a verdict, wall time, token counters, and a coverage flag. Missing provider usage stays unknown. Failed service calls and retries are distinguishable from scored outcomes.
-- **Game and code.** AV1 video at 30 FPS, stereo audio, actions, console outputs, observed file versions, and advancement events share a match clock. The [inspection command](benchmark/RUNTIME.md#inspect-a-run) maps a timestamp to a video frame and nearby events.
+- **Game and code.** 30 FPS video (AV1 NVENC or software H.264), stereo audio, actions, console outputs, observed file versions, and advancement events share a match clock. The [inspection command](benchmark/RUNTIME.md#inspect-a-run) maps a timestamp to a video frame and nearby events.
 - **Continuation.** An eligible checkpoint can restore the world, player, and workspace into a fresh CLI session. Added time is reported separately from the original score.
 
 The website’s demo traces and images are illustrative and separate from scored results.

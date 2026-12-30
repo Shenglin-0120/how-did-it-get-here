@@ -117,6 +117,36 @@ class RuntimeTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             rt.plan(manifest, ("dsh", "codex", "agy"))
 
+    def test_primary_v2_binds_four_models_to_the_same_sixty_cells(self):
+        path = rt.ROOT / "configs/primary_v2.json"
+        spec, trials = rt.read(path), rt.plan(path)
+        self.assertEqual(spec["agents"], ["codex", "ds1214_cc", "agy", "qwen4_cc"])
+        self.assertEqual(len(trials), 240)
+        self.assertEqual({t["primary_sha256"] for t in trials}, {digest(path)})
+        self.assertEqual(sum(t["budget_s"] for t in trials), 720 * 3600)
+        cells = [(t["id"], world) for t in spec["targets"] for world in sorted(rt.WORLDS)]
+        for agent in spec["agents"]:
+            group = [t for t in trials if t["agent"] == agent]
+            self.assertEqual([(t["target"], t["world_id"]) for t in group], cells)
+            self.assertEqual(
+                {t["expected_model"] for t in group}, {rt.adapters.DEFAULT_MODELS[agent]}
+            )
+        for bad in (None, {}, dict(spec["models"], codex=""), dict(spec["models"], dsh="extra")):
+            with self.assertRaisesRegex(ValueError, "one model ID"):
+                rt.plan(raw=json.dumps(dict(spec, models=bad)).encode())
+
+    def test_check_only_requires_local_settings_for_selected_systems(self):
+        settings = self.root / "operators.json"
+        atomic(settings, {"qwen4_cc": {}, "cpu": {}})
+        with (
+            patch.object(cli, "validate_templates", return_value=sorted(rt.WORLDS)),
+            patch.object(rt.adapters, "preflight", return_value={"ok": True}) as pre,
+            patch.object(cli, "show") as show,
+        ):
+            cli.main(["--settings", str(settings), "check"])
+            pre.assert_called_once_with("qwen4_cc", {})
+            self.assertEqual(show.call_args.args[0]["plan_cells"], 60)
+
     def test_primary_requires_explicit_frozen_config(self):
         self.assertTrue(all(t["acceptance"] for t in rt.plan()))
         spec = {"agent": "codex", "target": TARGET, "budget_s": 60, "world_id": "S01"}

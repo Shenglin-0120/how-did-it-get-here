@@ -1,0 +1,81 @@
+{
+  "status": "frozen",
+  "group": "primary",
+  "version": "2.0",
+  "minecraft_java": "26.4.1",
+  "schedule": "per_agent",
+  "agents": [
+    "codex",
+    "ds1214_cc",
+    "agy",
+    "qwen4_cc"
+  ],
+  "models": {
+    "codex": "gpt-6.3-astra",
+    "ds1214_cc": "deepseek-v4.1-flash-1214",
+    "agy": "gemini-4-neon",
+    "qwen4_cc": "evokernel/qwen4-35b-a3b"
+  },
+  "world_set": "GetHere Eval Worlds v1",
+  "world_manifest_sha256": "a4432214db16746fbec3f5a2800dd5d2b2ed3e3af30006fb14ee9996d84eb479",
+  "world_ids": [
+    "S01",
+    "S02",
+    "S03",
+    "S04",
+    "S05"
+  ],
+  "wall_seconds_per_trial": 10800,
+  "track_all_advancements": true,
+  "stop_on_single_target": true,
+  "targets": [
+    {
+      "id": "minecraft:story/smelt_iron",
+      "title_en": "Acquire Hardware"
+    },
+    {
+      "id": "minecraft:story/lava_bucket",
+      "title_en": "Hot Stuff"
+    },
+    {
+      "id": "minecraft:husbandry/tactical_fishing",
+      "title_en": "Tactical Fishing"
+    },
+    {
+      "id": "minecraft:story/form_obsidian",
+      "title_en": "Ice Bucket Challenge"
+    },
+    {
+      "id": "minecraft:story/upgrade_tools",
+      "title_en": "Getting an Upgrade"
+    },
+    {
+      "id": "minecraft:husbandry/plant_seed",
+      "title_en": "A Seedy Place"
+    },
+    {
+      "id": "minecraft:adventure/sleep_in_bed",
+      "title_en": "Sweet Dreams"
+    },
+    {
+      "id": "minecraft:adventure/kill_a_mob",
+      "title_en": "Monster Hunter"
+    },
+    {
+      "id": "minecraft:adventure/shoot_arrow",
+      "title_en": "Take Aim"
+    },
+    {
+      "id": "minecraft:husbandry/breed_an_animal",
+      "title_en": "The Parrots and the Bats"
+    },
+    {
+      "id": "minecraft:husbandry/fishy_business",
+      "title_en": "Fishy Business"
+    },
+    {
+      "id": "minecraft:story/enter_the_nether",
+      "title_en": "We Need to Go Deeper"
+    }
+  ]
+}

@@ -20,6 +20,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_ROOT))
 from gethere.orchestrator import DEFAULT_BASE, start_run, stop_run  # noqa: E402
 from gethere.perf_d import grade_run  # noqa: E402
+from gethere.recording import Recorder, probe_codec  # noqa: E402
 
 
 def sample_host_metrics(stop_ev: threading.Event, out: dict[str, Any]) -> None:
@@ -99,12 +100,11 @@ def run_one_slot(slot_idx: int, args: argparse.Namespace, pin: tuple[str, str] |
         )
         vstatus = {}
         if args.runtime:
-            from gethere.recording import Recorder
-
             rec = Recorder(
                 Path(info["ipc_dir"]),
                 Path(info["run_dir"]) / "recording",
                 info["clock_start"]["start_mono_ns"],
+                codec=args.codec,
             )
             rec.start()
             cleanup.callback(lambda: vstatus.update(rec.stop()))
@@ -178,6 +178,8 @@ def main() -> None:
     ap.add_argument("--throttle-tps", type=float, default=25.0)
     ap.add_argument("--out", type=Path)
     args = ap.parse_args()
+    if args.runtime:
+        args.codec = probe_codec()
     args.seed_dir = args.seed_dir or args.base_dir / "seeds/seed_42_easy"
     args.out = args.out or args.base_dir / "preflight_report.json"
 

@@ -14,7 +14,8 @@ to credentials. Each adapter has independent settings.
 ```json
 {
   "codex": {"home": "/srv/agents/codex", "binary": "/opt/codex/bin/codex"},
-  "dsh": {"credential_path": "/srv/agents/dsh/login.json", "binary": "/opt/dsh"},
+  "ds1214_cc": {"credential_path": "/srv/agents/ds-login.json", "binary": "/opt/bin/claude"},
+  "qwen4_cc": {"credential_path": "/srv/agents/qwen-login.json", "binary": "/opt/bin/claude"},
   "agy": {"home": "/srv/agents/agy", "devbox": "gethere-cli"}
 }
 ```
@@ -24,7 +25,7 @@ to credentials. Each adapter has independent settings.
   CLI container shares its network namespace. Use a trusted, dedicated devbox.
 - `home` defaults to the runner's home directory. With sudo, set it explicitly.
   `credential_path` and `binary` override the defaults below. Set `model` to
-  select a provider model ID. See [host.py](host.py) for the reference IDs.
+  select a provider model ID for custom runs. [Primary v2](../../configs/primary_v2.json) pins all four IDs.
 - Codex and agy accept an optional `proxy` HTTP(S) origin without credentials.
   GetHere sets no upstream proxy by default.
 - The default model IDs leave reasoning effort to each CLI and provider.
@@ -34,20 +35,47 @@ to credentials. Each adapter has independent settings.
 | Adapter | Default login relative to home | CLI location |
 | --- | --- | --- |
 | `codex` | `.codex/auth.json` | Native Linux binary from the devbox npm install, or a host binary alongside its matching `codex-code-mode-host` |
+| `ds1214_cc` | `.config/gethere/ds1214_cc-login.json` | Standalone Claude Code binary at `.local/bin/claude` |
+| `qwen4_cc` | `.config/gethere/qwen4_cc-login.json` | Same binary, separate model and credentials |
 | `dsh` | `.config/gethere/dsh-login.json` | `.local/share/deepseek-harness/0.4.0-rc.1` under home, including `runtime/bin/node` and `node_modules` |
 | `agy` | `.gemini/antigravity-cli/antigravity-oauth-token-unified` | `.local/share/antigravity-cli/bin/agy` under home |
 
-Sign in separately. The runner mounts the selected login file read-only at
+On Docker, the runner mounts the selected login file read-only at
 `/run/login`. Provide a dedicated file readable by the container user
 (`1001:1001`). Keep unrelated secrets out of it. The CLI gets a temporary
 `/home/agent`. Codex and agy link their login files there. The runner stages
-the Codex executable pair and mounts the dsh bundle or agy binary read-only.
+the Codex executable pair and mounts other CLI executables or bundles read-only.
 
-For dsh, the gateway reads `env.ANTHROPIC_BASE_URL` and
-`env.ANTHROPIC_AUTH_TOKEN` from the login JSON. Use an HTTPS origin such as
-`https://provider.example:8443`. The gateway calls `/v1/messages` and verifies
-the server certificate and hostname. It uses the image's trust store unless
-`dsh_ca` points to a PEM CA bundle, mounted read-only at `/run/ca.pem`.
+## Claude Code
+
+The `ds1214_cc` and `qwen4_cc` profiles share one CLI adapter. Each runs in a
+clean home with `--bare`, a single MCP console and a disposable session. Use
+the same standalone Linux build for both. The adapter records its executable
+digest. Each profile has a separate queue, checkpoint identity and token meter.
+
+Configure an authorized Messages endpoint for each profile. The example below
+shows the separate login file format, also used by the legacy `dsh` adapter.
+
+```json
+{"env": {"ANTHROPIC_BASE_URL": "https://provider.example", "ANTHROPIC_AUTH_TOKEN": "<provider token>"}}
+```
+
+The local relay sends a bearer token to `/v1/messages`, verifies HTTPS and
+meters completed requests. Set `ca_path` to an absolute PEM bundle if needed
+(`dsh_ca` remains supported). A local Claude Code test server may instead use
+an explicit tokenless loopback origin such as `http://127.0.0.1:8080`. In Docker
+this address belongs to the devbox network namespace.
+
+Anthropic [does not support routing Claude Code to non-Claude models](https://code.claude.com/docs/en/gateways).
+These are experimental compatibility profiles. Verify the exact served model
+ID, streaming responses, tool calls and multi-image history with your provider.
+The frozen Qwen profile sends the full `evokernel/qwen4-35b-a3b` ID, including
+the prefix. Configure your endpoint to accept that exact ID for this study.
+For example, five successive screenshots can place five images in the next
+request. The relay keeps them all. A rejected request invalidates the trial.
+Version 2.1.280 was exercised offline against a simulated Messages service.
+
+## Legacy dsh
 
 The dsh overlay keeps native planning, compaction, retries and model limits.
 Check the provider's context and output limits before deploying a custom model.
@@ -57,13 +85,13 @@ appear in `adapter.json`. Request events record the actual `max_tokens` sent.
 
 ## Linux Native
 
-The [single-trial backend](../../RUNTIME.md#linux-native) runs Codex, dsh or agy
+The [single-slot backend](../../RUNTIME.md#linux-native) runs each configured CLI
 under a private Linux UID. Set `credential_path` or `home` explicitly. The
 operator copies only the selected login into a temporary read-only file in
 `/dev/shm`. The CLI gets a separate temporary home. No devbox is used.
 
 The default `binary` paths are `/usr/local/bin/codex` (with its matching
-`codex-code-mode-host` alongside), `/opt/dsh` and `/usr/local/bin/agy`.
+`codex-code-mode-host` alongside), `/usr/local/bin/claude`, `/opt/dsh` and `/usr/local/bin/agy`.
 The default `python` is `/opt/venv/bin/python3`. Install these programs
 and their dependencies in directories accessible to the CLI UID. Keep the
 original login private. The proxy and model settings above still apply.
@@ -76,9 +104,9 @@ Authentication and model availability require a live request. Before play,
 Codex also probes the staged pair and MCP discovery offline without a login.
 
 The adapters report readiness after MCP tool discovery. Token accounting uses
-Codex completion events, complete dsh responses and agy step usage when
+Codex completion events, complete Messages responses and agy step usage when
 available. See [usage.py](../usage.py) for coverage. CLI retries can be hidden.
-All three support fresh continuations with a restored world and workspace.
+All built-in systems support fresh continuations with a restored world and workspace.
 Native CLI session state is discarded.
 
 ## Adding an adapter

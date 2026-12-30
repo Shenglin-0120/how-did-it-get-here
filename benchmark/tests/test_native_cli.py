@@ -43,6 +43,12 @@ elif name == "agy":
     tool = json.loads((home / ".gemini/config/mcp_config.json").read_text())["mcpServers"]["gethere"]
     assert tool["enabledTools"] == ["console"]
     login = home / ".gemini/antigravity-cli/antigravity-oauth-token-unified"
+elif name.endswith("_cc"):
+    assert "--bare" in sys.argv and sys.argv[sys.argv.index("--tools")+1] == ""
+    assert os.environ["ANTHROPIC_BASE_URL"].startswith("http://127.0.0.1:")
+    assert len(os.environ["ANTHROPIC_API_KEY"]) == 56
+    assert "HTTPS_PROXY" not in os.environ
+    tool = json.loads(sys.argv[sys.argv.index("--mcp-config")+1])["mcpServers"]["gethere"]
 else:
     assert name == "node" and "HTTPS_PROXY" not in os.environ
     assert Path(sys.argv[1]).read_text() == "offline fixture"
@@ -51,7 +57,7 @@ else:
     rows = json.loads(overlay.read_text())
     tool = next(x["insert"][0]["config"] for x in rows if "insert" in x)
     assert tool["toolCallTimeoutMs"] == 60000
-if name != "node":
+if name in ("codex", "agy"):
     assert os.environ["HTTPS_PROXY"] == "http://127.0.0.1:1234"
     assert login.is_symlink() and login.read_bytes()
     assert login.stat().st_mode & 0o222 == 0
@@ -212,7 +218,7 @@ class NativeCLITests(unittest.TestCase):
 
     @unittest.skipUnless(sys.platform == "linux" and os.geteuid() == 0, "needs Linux root")
     def test_offline_uids_under_restrictive_umask(self):
-        """Hold three live MCP calls and stop each process group independently."""
+        """Hold concurrent MCP calls and stop each process group independently."""
         # Docker Desktop can leave dormant tunnel devices in a --network none namespace.
         for _, name in socket.if_nameindex():
             flags = Path("/sys/class/net", name, "flags")
@@ -240,7 +246,7 @@ class NativeCLITests(unittest.TestCase):
                 self.assertEqual(a.stage.stat().st_mode & 0o777, 0o711)
                 live.append((a, conn))
 
-            self.assertEqual(len({a.launch["env"]["HOME"] for a, _ in live}), 3)
+            self.assertEqual(len({a.launch["env"]["HOME"] for a, _ in live}), len(native.BINARIES))
             deadline = time.monotonic() + 3
             while not all(a.tools_ready for a, _ in live) and time.monotonic() < deadline:
                 time.sleep(0.02)

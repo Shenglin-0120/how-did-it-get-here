@@ -41,6 +41,7 @@ class NativePreflightTests(unittest.TestCase):
         self.backend.world.close.side_effect = self.settle
         self.backend.close.side_effect = self.release
         self.recorder = self.enterContext(patch.object(pf, "Recorder"))
+        self.enterContext(patch.object(pf, "probe_codec", return_value="libx264"))
         self.recorder.return_value.stop.return_value = {"ok": True, "frames": 60, "segments": 1}
         self.popen = self.enterContext(patch.object(pf.subprocess, "Popen"))
         self.proc = self.popen.return_value.__enter__.return_value
@@ -123,7 +124,7 @@ class NativePreflightTests(unittest.TestCase):
         )
         self.assertEqual(slot["recording"]["frames"], 60)
         self.recorder.assert_called_once_with(
-            self.trial.root / "ipc", self.trial.root / "recording", 200
+            self.trial.root / "ipc", self.trial.root / "recording", 200, codec="libx264"
         )
         command = self.popen.call_args.args[0]
         self.assertEqual(command[0], "sandbox")

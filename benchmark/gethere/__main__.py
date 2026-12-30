@@ -64,7 +64,7 @@ def parser():
     p.add_argument(
         "--backend",
         choices=("docker", "native"),
-        help="Docker by default. Linux Native is single-trial and unscored.",
+        help="Docker by default. Linux Native uses a single worker per instance.",
     )
     p.add_argument(
         "--plugin", action="append", default=[], help="Trusted module registering an adapter"
@@ -85,7 +85,7 @@ def parser():
         "usage",
     ):
         c = cmds.add_parser(action)
-        if action in ("check", "preflight", "run", "resume", "smoke"):
+        if action in ("check", "preflight", "run", "resume", "smoke", "plan", "batch"):
             c.add_argument("--backend", dest="local_backend", choices=("docker", "native"))
         if action in ("batch", "plan"):
             c.add_argument("--config", type=Path, default=CANDIDATES)
@@ -195,10 +195,8 @@ def main(argv=None):
     if args.backend == "native":
         from .backends import native
 
-        if args.action in ("batch", "plan"):
-            cli.error("Linux Native supports unscored single trials only")
-        if getattr(args, "slot", 1) != 1 or getattr(args, "jobs", 1) != 1:
-            cli.error("Linux Native permits only --slot 1 and --jobs 1")
+        if any((getattr(args, k, None) or 1) != 1 for k in ("slot", "jobs", "parallel")):
+            cli.error("Linux Native permits only one slot per instance")
     for mod in args.plugin:
         importlib.import_module(mod)
     base = (args.base or (native.DEFAULT_BASE if native else DEFAULT_BASE)).resolve()
@@ -226,52 +224,45 @@ def main(argv=None):
         return
     if op == "check":
         if native:
-            show(native.check(base, settings))
+            inventory = native.check(base, settings)
+            if (base / "eval_worlds_v1").exists():
+                inventory["worlds"] = list(validate_templates(base))
+            show(inventory)
             return
+        configured = [k for k in settings if k in adapters.DEFAULT_MODELS] or adapters.DEFAULT_AGENTS
         show(
             {
                 "worlds": list(validate_templates(base)),
                 "agents": {
-                    k: adapters.preflight(k, settings.get(k, {})) for k in adapters.DEFAULT_AGENTS
+                    k: adapters.preflight(k, settings.get(k, {})) for k in configured
                 },
-                "plan_cells": len(plan()),
+                "plan_cells": len(plan(agents=configured)),
             }
         )
         return
     if op in ("batch", "plan"):
         raw = args.config.read_bytes()
         manifest = json.loads(raw)
-        specs = plan(agents=args.agents or manifest.get("agents", adapters.DEFAULT_AGENTS), raw=raw)
+        specs = plan(agents=args.agents, raw=raw)
         schedule = manifest.get("schedule", "shared")
         if args.workers:
             specs = [s for s in specs if s["agent"] in args.workers]
         if op == "batch":
             args.jobs = args.jobs or (len(args.workers) if args.workers else 1)
         dispatch = dispatch_info(
-            specs, schedule, args.start_before, getattr(args, "jobs", None), args.workers
+            specs,
+            schedule,
+            args.start_before,
+            getattr(args, "jobs", None),
+            args.workers,
+            backend=args.backend,
         )
-        if op == "plan":
-            seconds = sum(s["budget_s"] for s in specs)
-            if args.out:
-                with args.out.open("x") as f:
-                    json.dump(specs, f, indent=2)
-            show(
-                {
-                    "count": len(specs),
-                    "group": "primary" if specs[0].get("primary_sha256") else "acceptance",
-                    "hours_max": seconds / 3600,
-                    "recording_bytes_estimate": seconds * RECORDING_BYTES_PER_SECOND,
-                    "started": 0,
-                    **dispatch,
-                }
-            )
-            return
     elif op == "run":
         if args.agent == "smoke":
             raise ValueError("Use the smoke subcommand with DEV42")
         if args.seeds:
-            if args.slot != 1 or getattr(args, "backend", "docker") != "docker":
-                raise ValueError("Seed lists use the Docker queue starting at slot 1")
+            if args.slot != 1:
+                raise ValueError("Seed lists use the queue starting at slot 1")
             worlds = seed_worlds(args.seeds)
             op, schedule = "batch", "shared"
             args.jobs = args.parallel
@@ -286,7 +277,7 @@ def main(argv=None):
             for w in worlds
         ]
         if args.seeds:
-            dispatch = dispatch_info(specs, schedule, None, args.jobs)
+            dispatch = dispatch_info(specs, schedule, None, args.jobs, backend=args.backend)
     elif op == "resume":
         cp = args.source if (args.source / "manifest.json").is_file() else args.source / "checkpoint"
         specs = [resume_spec(cp, args.additional_budget, args.mode)]
@@ -301,13 +292,31 @@ def main(argv=None):
         ]
     else:
         specs = []
-    for s in specs:
-        target_prompt(s["target"])
-        if native and s["agent"] != "smoke" and s["agent"] not in native.BINARIES:
-            cli.error("Linux Native supports codex, dsh and agy")
+    if args.action in ("run", "resume", "smoke"):
+        target_prompt(specs[0]["target"])
+    if native:
+        unsupported = {s["agent"] for s in specs} - native.BINARIES.keys() - {"smoke"}
+        if unsupported:
+            cli.error(f"Unsupported Native adapters: {sorted(unsupported)}")
+    if op == "plan":
+        seconds = sum(s["budget_s"] for s in specs)
+        if args.out:
+            with args.out.open("x") as f:
+                json.dump(specs, f, indent=2)
+        show(
+            {
+                "count": len(specs),
+                "group": "primary" if specs[0].get("primary_sha256") else "acceptance",
+                "hours_max": seconds / 3600,
+                "recording_bytes_estimate": seconds * RECORDING_BYTES_PER_SECOND,
+                "started": 0,
+                **dispatch,
+            }
+        )
+        return
     if op in ("run", "batch", "resume") and not args.execute:
         info = dispatch if op == "batch" else {}
-        if native:
+        if native and op != "batch":
             info = {"backend": "native", "included": False}
         if op == "batch" and args.continue_batch:
             pending, history = remaining(base, args.continue_batch, specs, args.retries, dispatch)
@@ -349,8 +358,12 @@ def main(argv=None):
             if shutil.disk_usage(base).free < required:
                 raise OSError("Insufficient recording space for requested concurrency")
             check_adapter = native.check_adapter if native else adapters.preflight
-            for a in {s["agent"] for s in live}:
-                check_adapter(a, settings.get(a, {}))
+            for name, expected in {s["agent"]: s.get("expected_model") for s in live}.items():
+                info = check_adapter(name, settings.get(name, {}))
+                if info.get("ok") is False:
+                    raise RuntimeError(f"{name} failed readiness check")
+                if expected and info.get("model") != expected:
+                    raise ValueError(f"{name} model differs from the experiment manifest")
         check = None
         if live or op == "preflight":
             if native:
@@ -376,6 +389,7 @@ def main(argv=None):
                 continuation=args.continue_batch,
                 workers=args.workers,
                 report=show,
+                backend=args.backend,
             )
             show(summary)
             if summary["review_needed"]:

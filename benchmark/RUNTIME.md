@@ -7,17 +7,17 @@ Run the commands below from `benchmark/`. Use a short, absolute path outside the
 Python 3.11 on macOS or Linux is sufficient for planning. No game, credentials, or containers are required.
 
 ```sh
-python3 -B -m gethere plan --config configs/primary_v1.json
-python3 -B -m gethere batch --config configs/primary_v1.json --jobs 3
-python3 -B -m gethere batch --config configs/primary_v1.json --workers dsh dsh dsh dsh dsh
-python3 -B -m gethere batch --config configs/primary_v1.json --workers codex codex codex dsh dsh
-python3 -B -m gethere batch --config configs/acceptance_s01_iron.json --jobs 3
+python3 -B -m gethere plan --config configs/primary_v2.json
+python3 -B -m gethere batch --config configs/primary_v2.json --jobs 4
+python3 -B -m gethere --backend native batch --config configs/primary_v2.json --workers qwen4_cc
+python3 -B -m gethere batch --config configs/acceptance_s01_iron.json --agents codex ds1214_cc agy qwen4_cc --jobs 4
 python3 -B -m unittest discover -s tests
 ```
 
 | Configuration | Scope |
 | --- | --- |
-| [`primary_v1.json`](configs/primary_v1.json) | Frozen task order, five world IDs, three adapter names and a 10,800 second budget per trial. Each adapter has its own queue. |
+| [`primary_v2.json`](configs/primary_v2.json) | Four model-bound queues × 12 independent goals × S01–S05. Each trial has 10,800 seconds. |
+| [`primary_v1.json`](configs/primary_v1.json) | Original three-system plan with dsh. Retain for its own ledgers and continuations. |
 | [`acceptance_s01_iron.json`](configs/acceptance_s01_iron.json) | Unscored 15-minute check on S01 for each selected adapter. S01 has also been used for engineering tests. |
 | [`candidate.json`](configs/candidate.json) | Default unscored example with a shared queue. |
 
@@ -27,7 +27,7 @@ python3 -B -m unittest discover -s tests
 
 ## Prepare a Linux host
 
-Use a dedicated Linux x86-64 host with Python 3.11+, cgroup v2, Docker, NVIDIA container support, `nvidia-smi`, and host FFmpeg and ffprobe. The live recorder needs `av1_nvenc` and `libopus`. The operator runs the live commands as root to manage container mounts, process observation and private run directories. Use trusted source code, settings, plugins and world verification scripts.
+Use a dedicated Linux x86-64 host with Python 3.11+, cgroup v2, Docker, NVIDIA container support, `nvidia-smi`, and host FFmpeg and ffprobe. The recorder needs `libopus` and either `av1_nvenc` or `libx264`. The operator runs the live commands as root to manage container mounts, process observation and private run directories. Use trusted source code, settings, plugins and world verification scripts.
 
 Build the images from the benchmark directory. Docker uses the source allowlist in [`.dockerignore`](.dockerignore).
 
@@ -71,14 +71,21 @@ Use the same data directory and layout for concurrent processes sharing a host. 
 
 ## Linux Native
 
-Use `--backend native` on a **dedicated, disposable Linux x86-64 instance** without Docker. The instance lock covers DEV42 preflight, one trial and any smoke continuation, even across different data directories. Only slot 1 is available. All results carry `backend=native` and `included=false`. Batch scheduling and primary scoring are disabled.
+Use `--backend native` on a **dedicated, disposable Linux x86-64 instance** without Docker. One instance lock covers DEV42 preflight and the whole queue, even across different data directories. Use `--workers` with a single system for a primary batch. Each system has 60 trials. Assign distinct queues to distinct machines to avoid duplicate scores. Independent hosts do not share a ledger.
+
+The Native backend uses the same scoring rules as Docker. Run an unscored model check on each new deployment first. The following commands preview a check and a primary queue.
+
+```sh
+python3 -B -m gethere --backend native batch --config configs/acceptance_s01_iron.json --agents ds1214_cc
+python3 -B -m gethere --backend native batch --config configs/primary_v2.json --workers ds1214_cc
+```
 
 The game, trusted online CLI and offline commands use distinct non-root UIDs. Offline commands run in a disposable chroot with seccomp, no new privileges, per-process limits, read-only frame and audio files, and a preconnected input channel. The CLI shares the host network. This setup lacks per-trial PID and network namespaces and aggregate cgroup limits. Keep other workloads and unrelated secrets off the instance.
 
 Use a prepared Ubuntu image with these dependencies.
 
 - Root access with chroot, UID/GID changes, CPU affinity, seccomp (`libseccomp.so.2`) and pidfd signalling. Allow at least five logical CPUs for the default layout.
-- Java 25, an authorized Minecraft cache as described above, Xvfb, xauth, xdpyinfo, PulseAudio, pactl, NVIDIA graphics, `nvidia-smi`, FFmpeg with `av1_nvenc` and `libopus`, and ffprobe. Build the capture, audio and input binaries with `make -C native`.
+- Java 25, an authorized Minecraft cache as described above, Xvfb, xauth, xdpyinfo, PulseAudio, pactl, NVIDIA graphics, `nvidia-smi`, FFmpeg with `libopus` and either `av1_nvenc` or `libx264`, and ffprobe. Build the capture, audio and input binaries with `make -C native`.
 - Python 3.11+ in `/opt/python`, `/opt/venv` with the sandbox libraries, GCC/G++, binutils, stable Rust under `/opt/toolchain/rustup`, and the offline Cargo vendor tree in `/opt/toolchain/vendor`. Keep these trees free of credentials. The sandbox copies them for each run.
 - A root-owned data directory, mode `0711`, with `mc_cache` pointing to the readable game cache. The world UID needs access to the checkout, Java and cache. Keep the controller's configuration and original login files private.
 
@@ -136,23 +143,23 @@ $DATA/
 
 The runner checks the release and saved files before play. Generating new worlds with the same numeric seeds can produce different save bytes. Each measured attempt starts from a copy. Native world simulation can still diverge between runs.
 
-Set up all three built-in adapters for the reference study. The following commands check the full setup and preview a batch.
+Configure the four [reference systems](gethere/adapters/README.md) for a full Docker batch. The following commands check the full setup and preview a batch.
 
 ```sh
 SETTINGS=/etc/gethere/settings.json
 sudo python3 -B -m gethere --base "$DATA" --settings "$SETTINGS" check
 python3 -B -m gethere --base "$DATA" --settings "$SETTINGS" \
-  batch --config configs/primary_v1.json --jobs 3 --retries 2
+  batch --config configs/primary_v2.json --jobs 4 --retries 2
 ```
 
-`check` validates the templates and all three built-in CLI installations. It makes no model request and cannot confirm login validity. To run the batch, use operator privileges and append `--execute`. Begin with the unscored acceptance configuration if you need to verify live access. A single `run` is always unscored.
+`check` validates the templates and the configured CLI installations. The v2 batch also checks each selected model ID against its manifest before starting. It makes no model request and cannot confirm login validity. To run the batch, use operator privileges and append `--execute`. Begin with the unscored acceptance configuration if you need to verify live access. A single `run` is always unscored.
 
 ### Scheduling and outcomes
 
 - The clock starts at playable release. CLI startup, inference, code execution, recovery and deaths consume the same wall budget. The runner sends one advancement title in a fixed sentence. Each CLI retains its own system behavior and device instructions.
-- The primary batch normally assigns one slot per adapter. `--workers` on `plan` or `batch` selects the named adapters and assigns one slot per argument, up to five. Repeated names share a queue in manifest order. Five dsh slots still cover 60 distinct trials. Three Codex and two dsh slots cover 120. A free slot immediately takes the next trial for its adapter.
+- The primary batch normally assigns one slot per adapter. `--workers` on `plan` or `batch` selects the named adapters and assigns one slot per argument, up to five. Repeated names share a queue in manifest order. On Docker, `--workers codex codex ds1214_cc` covers 120 distinct trials across three slots. A free slot immediately takes the next trial for its adapter.
 - `--start-before` takes an ISO 8601 timestamp with UTC offset and limits new starts, including retries. Active trials keep their deadlines.
-- Use `--continue-batch BATCH_DIRECTORY_NAME` with the latest closed primary batch, keeping the manifest, slot order and retry limit. Scored trials stay closed. Every start increments the attempt number. Only retryable failures consume that trial's retry allowance. A cancellation can be rescheduled even with zero retries. Older plans without separate error counts retain their previously consumed attempts.
+- Use `--continue-batch BATCH_DIRECTORY_NAME` with the latest closed primary batch, keeping the backend, manifest, slot order and retry limit. Scored trials stay closed. Every start increments the attempt number. Only retryable failures consume that trial's retry allowance. A cancellation can be rescheduled even with zero retries. Older plans without separate error counts retain their previously consumed attempts.
 - Inspect `summary.json` for `halted`, `suspended`, `reviews` and unstarted work. Preserve `plan.json` and `attempts.jsonl` with each batch.
 
 The final `status` is `SUCCESS`, `TIMEOUT`, `AGENT_FAILED`, `INVALID` or `CANCELLED`. Use `phase` for the detailed verdict, `reason` for the diagnostic and `retryable` for the automatic retry policy.
@@ -165,7 +172,7 @@ The final `status` is `SUCCESS`, `TIMEOUT`, `AGENT_FAILED`, `INVALID` or `CANCEL
 | `REVIEW_REQUIRED` | Early normal exit with zero console calls and no confirmed failure. Review the attempt before proceeding. |
 | `INVALID_ENV` / `INVALID_PROTOCOL` / `CANCELLED` | Excluded. Inspect the batch and host logs before rescheduling. |
 
-A dsh response with `stop_reason=max_tokens` still counts toward usage. The CLI can continue within the remaining time. If a ready CLI exits abnormally after hitting its limit, the runner records `cli_stop_reason` and marks the attempt `INVALID_CLI`. An upstream HTTP 502 or incomplete stream during play triggers `INVALID_SERVICE`. The runner never sends a follow-up prompt to restart a turn.
+A Messages response with `stop_reason=max_tokens` still counts toward usage. The CLI can continue within the remaining time. If a ready CLI exits abnormally after hitting its limit, the runner records `cli_stop_reason` and marks the attempt `INVALID_CLI`. An upstream HTTP 502 or incomplete stream during play triggers `INVALID_SERVICE`. The runner never sends a follow-up prompt to restart a turn.
 
 ## Inspect a run
 
@@ -187,7 +194,7 @@ sudo python3 -B -m gethere inspect "$RUN" --at-ms 5000
 | `recording/` | Five-minute MKV segments, frame and audio maps, segment hashes and recording health. |
 | `checkpoint/` | Restorable state for eligible, settled attempts. |
 
-`inspect` returns a video path, seek offset and nearby events. The host uses `CLOCK_MONOTONIC_RAW` and an explicit UTC anchor. The recorder resamples to 1280 × 720 at 30 FPS with AV1 NVENC CQ 36 and 48 kHz stereo Opus. Capture rate, image changes and game render FPS are distinct. Allow 300,000 bytes per second per stream for recording, a 4 GiB reserve, and extra space for saves, screenshots and traces.
+`inspect` returns a video path, seek offset and nearby events. The host uses `CLOCK_MONOTONIC_RAW` and an explicit UTC anchor. Before play, the runner encodes a test frame. It prefers AV1 NVENC at CQ 36 and falls back to CPU H.264 (veryfast, two threads, 1.8 Mbps target) if unavailable. The verified profile stays fixed through the trial. Both profiles record 1280 × 720 at 30 FPS with 48 kHz stereo Opus. Capture rate, image changes and game render FPS are distinct. Allow 300,000 bytes per second per stream for recording, a 4 GiB reserve, and extra space for saves, screenshots and traces.
 
 Check `recording_complete` and `analysis_eligible` before comparing traces. File monitoring covers the sandbox workspace and selected temporary files. Short-lived processes or rapidly overwritten files may escape observation. Review archived commands, images, generated code and logs before sharing them.
 

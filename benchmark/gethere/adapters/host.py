@@ -18,10 +18,16 @@ from urllib.parse import urlsplit
 from ..evidence import digest
 from . import mcp_stdio
 
+CLAUDE_MODELS = {
+    "ds1214_cc": "deepseek-v4.1-flash-1214",
+    "qwen4_cc": "evokernel/qwen4-35b-a3b",
+}
+MESSAGES_AGENTS = frozenset({"dsh", *CLAUDE_MODELS})
 DEFAULT_MODELS = {
     "codex": "gpt-6.3-astra",
     "dsh": "deepseek-v4.1-flash-1214",
     "agy": "gemini-4-neon",
+    **CLAUDE_MODELS,
 }
 SRC = Path(__file__).resolve().parent
 CODEX_IN_BOX = (
@@ -34,8 +40,13 @@ LOGINS = {
     "agy": ".gemini/antigravity-cli/antigravity-oauth-token-unified",
     "codex": ".codex/auth.json",
     "dsh": ".config/gethere/dsh-login.json",
+    **{name: f".config/gethere/{name}-login.json" for name in CLAUDE_MODELS},
 }
-ASSETS = {"agy": ".local/share/antigravity-cli/bin/agy", "dsh": DSH_BUNDLE}
+ASSETS = {
+    "agy": ".local/share/antigravity-cli/bin/agy",
+    "dsh": DSH_BUNDLE,
+    **dict.fromkeys(CLAUDE_MODELS, ".local/bin/claude"),
+}
 EVENTS = {
     "ready",
     "exit",
@@ -52,10 +63,17 @@ EVENTS = {
 }
 
 
+def cli_name(name):
+    return "claude" if name in CLAUDE_MODELS else name
+
+
 def _options(name, config):
     home = Path(config.get("home") or Path.home())
     model = config.get("model", DEFAULT_MODELS[name])
-    if not re.fullmatch(r"[a-zA-Z0-9_.-]{1,96}", model) or model.startswith("-"):
+    parts = model.split("/") if isinstance(model, str) else []
+    if not 1 <= len(parts) <= (2 if name in CLAUDE_MODELS else 1) or not all(
+        re.fullmatch(r"[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,95}", part) for part in parts
+    ):
         raise ValueError("Invalid model")
     files = {"login": Path(config.get("credential_path", home / LOGINS[name]))}
     if name in ASSETS:
@@ -137,13 +155,16 @@ def preflight_cli(name, config):
     model, box, files = _options(name, config)
     if not files["login"].is_file():
         raise FileNotFoundError(f"{name} login unavailable")
-    if name == "dsh":
+    if name in MESSAGES_AGENTS:
         _ca_cert(config)
+    if name == "dsh":
         for f in ("runtime/bin/node", "node_modules/@deepseek-ai/dsh/lib/bin.js"):
             if not (files["cli"] / f).is_file():
                 raise FileNotFoundError("DSH release directory unavailable")
-    if name == "agy" and not files["cli"].is_file():
-        raise FileNotFoundError(f"{name} CLI unavailable")
+    if name == "agy" or name in CLAUDE_MODELS:
+        cli = files["cli"]
+        if not cli.is_absolute() or not cli.is_file() or not os.access(cli, os.X_OK):
+            raise FileNotFoundError(f"{name} CLI unavailable")
     status = (
         sp.check_output(
             ["docker", "inspect", "--format", "{{.State.Running}} {{.Image}}", box],
@@ -168,11 +189,12 @@ def preflight_cli(name, config):
 
 
 def _ca_cert(config):
-    if config.get("dsh_ca") is None:
+    cert = config.get("ca_path", config.get("dsh_ca"))
+    if cert is None:
         return None
-    path = Path(config["dsh_ca"])
+    path = Path(cert)
     if not path.is_absolute() or not path.is_file():
-        raise FileNotFoundError("Set dsh_ca to an absolute path to a CA bundle")
+        raise FileNotFoundError("Set ca_path to an absolute path to a CA bundle")
     return path
 
 
@@ -238,8 +260,9 @@ def _proxy_env(config):
     return dict.fromkeys(("HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy"), proxy)
 
 
-def _base_cmd(name, config, stage, cli_name, image, files, box):
-    args = _container(stage, cli_name, "container:" + box)
+def _base_cmd(name, config, stage, container, image, files, box):
+    name = cli_name(name)
+    args = _container(stage, container, "container:" + box)
     if name == "dsh":
         if limits := _dsh_limits(config):
             args += ["--env", "GETHERE_DSH_LIMITS=" + json.dumps(limits)]
@@ -250,7 +273,7 @@ def _base_cmd(name, config, stage, cli_name, image, files, box):
             "/tmp/node-addon-native-custom-loader-1001:"
             "rw,nosuid,nodev,exec,size=64m,uid=1001,gid=1001,mode=0700",
         ]
-    else:
+    elif name != "claude":
         for key, proxy in _proxy_env(config).items():
             args += ["--env", key + "=" + proxy]
     _mount(args, files["login"], "/run/login")
@@ -361,8 +384,10 @@ class CLIAdapter:
             }
             (hooks / "hooks.json").write_text(json.dumps(policy))
             (hooks / "hooks.json").chmod(0o444)
-        elif self.name == "dsh":
-            sources.extend(str(modules / s) for s in ("route.py", "dsh_config.py"))
+        elif self.name in MESSAGES_AGENTS:
+            sources.append(str(modules / "route.py"))
+            if self.name == "dsh":
+                sources.append(str(modules / "dsh_config.py"))
             cert = _ca_cert(self.config)
             if cert:
                 self.files["ca"] = cert
@@ -386,6 +411,7 @@ class CLIAdapter:
                 {
                     **check,
                     "adapter": self.name,
+                    "cli": cli_name(self.name),
                     **details,
                     "entrypoint_sha256": hashes[self.name],
                     "executables_sha256": hashes,

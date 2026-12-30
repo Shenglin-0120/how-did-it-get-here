@@ -14,7 +14,12 @@ from pathlib import Path
 
 from . import host
 
-BINARIES = {"codex": "/usr/local/bin/codex", "agy": "/usr/local/bin/agy", "dsh": "/opt/dsh"}
+BINARIES = {
+    "codex": "/usr/local/bin/codex",
+    "agy": "/usr/local/bin/agy",
+    "dsh": "/opt/dsh",
+    **dict.fromkeys(host.CLAUDE_MODELS, "/usr/local/bin/claude"),
+}
 PYTHON = "/opt/venv/bin/python3"
 
 
@@ -38,13 +43,15 @@ def preflight_cli(name, config):
     cli = files.get("cli")
     if not cli or not cli.is_absolute():
         raise ValueError("Expected an absolute CLI path")
-    if name == "dsh":
+    if name in host.MESSAGES_AGENTS:
         host._ca_cert(config)
+    if name == "dsh":
         if not (cli / "node_modules/@deepseek-ai/dsh/lib/bin.js").is_file():
             raise FileNotFoundError("DSH release directory unavailable")
         checks["node"] = cli / "runtime/bin/node"
     else:
-        host._proxy_env(config)
+        if name not in host.CLAUDE_MODELS:
+            host._proxy_env(config)
         checks.update(host._codex_sources(files) if name == "codex" else {name: cli})
     for program, path in checks.items():
         if not (
@@ -118,7 +125,7 @@ class NativeCLI(host.CLIAdapter):
         check = preflight_cli(self.name, self.config)
         python = str(self.config["python"])
         # Importing siblings requires listdir. Keep the stage itself traverse-only.
-        if self.name == "dsh":
+        if self.name in host.MESSAGES_AGENTS:
             modules = self.stage / "modules"
             modules.mkdir()
             modules.chmod(0o755)
@@ -161,7 +168,9 @@ class NativeCLI(host.CLIAdapter):
                 [python, "-I", "-B", "-u", self.stage / "mcp_stdio.py"], env=env, **self.launch
             )
         self._record(check, sources, tool_preflight="passed")
-        self.cmd = [python, "-I", "-B", "-u", str(self.stage / "client.py"), self.name]
+        self.cmd = [
+            python, "-I", "-B", "-u", str(self.stage / "client.py"), host.cli_name(self.name)
+        ]
 
     def start(self, *, prompt, deadline_ns, budget_s):
         if self.cmd is None or self.proc is not None or self.stopped:
@@ -176,12 +185,13 @@ class NativeCLI(host.CLIAdapter):
             env["GETHERE_LOGIN"] = str(private / "login")
             if self.name != "codex":
                 env["GETHERE_CLI"] = str(self.files["cli"])
-            if self.name == "dsh":
+            if self.name in host.MESSAGES_AGENTS:
                 env["GETHERE_MODULES"] = str(self.stage / "modules")
                 if "ca" in self.files:
                     _snapshot(self.files["ca"], private / "ca.pem", self.uid)
                 env["GETHERE_CA"] = str(private / "ca.pem")
-                env["GETHERE_DSH_LIMITS"] = json.dumps(host._dsh_limits(self.config))
+                if self.name == "dsh":
+                    env["GETHERE_DSH_LIMITS"] = json.dumps(host._dsh_limits(self.config))
             else:
                 env.update(host._proxy_env(self.config))
             self.launch["env"] = env

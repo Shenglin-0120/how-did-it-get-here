@@ -13,13 +13,16 @@ from unittest.mock import Mock, patch
 
 from gethere import __main__ as cli
 from gethere import runtime as rt
+from gethere import scheduler
 from gethere.backends import native
+from gethere.backends import preflight as pf
 from gethere.evidence import atomic
 from gethere.match_clock import MatchClock
 
 TARGET = "minecraft:story/smelt_iron"
 RUN = ["run", "--agent", "dsh", "--target", TARGET, "--seed", "-42"]
 PAIR = ("1,2,3", "4")
+PRIMARY = rt.ROOT / "configs/primary_v2.json"
 
 
 class NativeTests(unittest.TestCase):
@@ -45,11 +48,11 @@ class NativeTests(unittest.TestCase):
             self.assertEqual(default["started"], 0)
             self.assertEqual(default["first"]["world_id"], "seed:-42")
 
-    def test_rejects_concurrency_batch_primary_and_unknown_agent(self):
+    def test_rejects_concurrency_and_unknown_agent(self):
         for args in (
             [*RUN, "--backend", "docker"],
-            ["batch"],
-            ["plan"],
+            ["batch", "--jobs", "2"],
+            [*RUN, "--parallel", "2"],
             ["preflight", "--jobs", "2"],
             ["smoke", "--slot", "2"],
             [*RUN, "--agent", "other"],
@@ -60,17 +63,30 @@ class NativeTests(unittest.TestCase):
                 self.assertRaises(SystemExit),
             ):
                 cli.main(["--backend", "native", *args])
-        for extra in ({"primary_sha256": "a" * 64}, {"slot": 1}):
-            with self.assertRaisesRegex(ValueError, "unscored"):
-                rt.Trial(
-                    self.base,
-                    agent="dsh",
-                    target=TARGET,
-                    world_id="S01",
-                    budget_s=60,
-                    backend="native",
-                    **extra,
-                )
+        with self.assertRaisesRegex(ValueError, "slot 1"):
+            rt.Trial(self.base, backend="native", slot=1, **rt.plan(PRIMARY)[0])
+        with self.assertRaisesRegex(ValueError, "one slot"):
+            cli.main(["batch", "--backend", "native", "--config", str(PRIMARY)])
+
+    def test_one_native_worker_selects_one_frozen_queue(self):
+        manifest = rt.read(PRIMARY)
+        opts = ["--backend", "native", "--config", str(PRIMARY), "--workers"]
+        with (
+            patch.object(native, "instance", side_effect=AssertionError("locked")),
+            patch.object(cli, "show") as show,
+        ):
+            for agent, model in manifest["models"].items():
+                for op in ("batch", "plan"):
+                    cli.main([op, *opts, agent])
+                    info = show.call_args.args[0]
+                    self.assertEqual(info["backend"], "native")
+                    self.assertEqual((info["count"], info["jobs"], info["started"]), (60, 1, 0))
+                    self.assertEqual(info["slot_agents"], [agent])
+                    if op == "batch":
+                        self.assertEqual(info["first"]["expected_model"], model)
+                        self.assertEqual(info["first"]["primary_sha256"], cli.digest(PRIMARY))
+            with self.assertRaisesRegex(ValueError, "one slot"):
+                cli.main(["batch", *opts, "codex", "codex"])
 
     def test_preflight_must_match_backend_both_ways(self):
         path = self.base / "check.json"
@@ -84,7 +100,7 @@ class NativeTests(unittest.TestCase):
             cli.main(["--backend", "native", "--base", str(self.base), "check"])
             report = show.call_args.args[0]
         self.assertFalse(report["ok"])
-        self.assertFalse(report["formal_ready"])
+        self.assertNotIn("worlds", report)
         self.assertEqual(report["agents"], {})
         self.assertEqual(list(self.base.iterdir()), [])
 
@@ -145,6 +161,7 @@ class NativeLifecycleTests(unittest.TestCase):
         self.enterContext(patch.object(native.sandbox, "drain"))
         self.enterContext(patch.object(native.sandbox, "processes", return_value=()))
         self.enterContext(patch.object(rt, "gpu", return_value={"vram_mib": 42}))
+        self.enterContext(patch.object(rt, "probe_codec", return_value="libx264"))
         self.enterContext(patch.object(rt.shutil, "which", return_value="fixture"))
         self.enterContext(patch.object(rt.shutil, "disk_usage", return_value=Mock(free=10**11)))
         self.enterContext(patch.object(os, "sched_getaffinity", return_value={0}, create=True))
@@ -247,6 +264,72 @@ class NativeLifecycleTests(unittest.TestCase):
             self.assertEqual(cli.verify_run(parent)["phase"], "TIMEOUT")
             self.assertFalse(self.trial.stage.exists())
             self.assertEqual(rt.read(parent / "run_meta.json")["sandbox"]["cpus"], [4])
+
+    def test_primary_keeps_native_lease_model_and_ledger_across_continuation(self):
+        spec = rt.read(PRIMARY)
+        spec.update(world_ids=["S01"], targets=spec["targets"][:1], wall_seconds_per_trial=1)
+        config = self.base / "config.json"
+        atomic(config, spec)
+        world = self.base / "eval_worlds_v1/frozen/templates/S01"
+        world.mkdir(parents=True)
+        (world / "level.dat").touch()
+        slot = dict(
+            world_cpus=PAIR[0],
+            agent_cpus=PAIR[1],
+            health_verdict="HEALTHY",
+            recording=dict(rt.recording_profile("libx264"), ok=True),
+        )
+        checks = self.base / "preflight.json"
+        atomic(checks, dict(backend="native", all_healthy=True, slots=[slot]))
+        self.rec.stop.return_value = {"ok": True, "segments": ["test"]}
+        model = spec["models"]["qwen4_cc"]
+        info = {"model": "wrong", "ok": True}
+        templates = {"S01": {"tree_sha256": "fixture"}}
+
+        def trial(*args, **kwargs):
+            self.trial = rt.Trial(*args, **kwargs)
+            return self.trial
+
+        def offline(name, uid, **options):
+            self.assertEqual(name, "qwen4_cc")
+            adapter = rt.adapters.create_adapter("smoke", **options)
+            adapter.model = model
+            return adapter
+
+        args = ["--base", str(self.base), "batch", "--config", str(config), "--workers", "qwen4_cc"]
+        command = [*args, "--backend", "native", "--execute"]
+        with (
+            patch.object(cli.os, "geteuid", return_value=0),
+            patch.object(os, "chown"),
+            patch.object(cli.signal, "signal"),
+            patch.object(cli, "slots_locked", return_value=contextlib.nullcontext([PAIR])),
+            patch.object(native, "instance", return_value=contextlib.nullcontext()),
+            patch.object(scheduler, "Trial", side_effect=trial),
+            patch.object(cli, "show") as show,
+            patch.object(cli, "validate_templates", return_value=templates),
+            patch.object(rt, "validate_templates", return_value=templates),
+            patch.object(rt, "validate_play_world") as verify_world,
+            patch.object(native, "check_adapter", return_value=info),
+            patch.object(native, "NativeCLI", side_effect=offline),
+            patch.object(pf, "preflight", return_value=checks) as pre,
+        ):
+            with self.assertRaisesRegex(ValueError, "model differs"):
+                cli.main(command)
+            pre.assert_not_called()
+            info["model"] = model
+            cli.main(command)
+            summary = show.call_args.args[0]
+            self.assertEqual(summary["outcomes"], {"TIMEOUT": 1})
+            self.assertTrue(self.trial.status["included"])
+            self.assertEqual(self.trial.status["backend"], "native")
+            self.assertEqual(self.trial.status["model"], model)
+            verify_world.assert_called_once()
+            suffix = ["--continue-batch", summary["batch"]]
+            with self.assertRaisesRegex(ValueError, "backend"):
+                cli.main([*args, *suffix])
+            cli.main([*command, *suffix])
+            self.assertEqual(show.call_args.args[0]["reason"], "complete")
+            pre.assert_called_once_with(self.base, PAIR, self.trial.cancel)
 
     def test_bad_affinity_never_starts_clock_or_adapter_and_reaps_resources(self):
         self.box.check.return_value = {"ok": True, "cpus": [0]}

@@ -1,5 +1,7 @@
 """Translate archived CLI events and public plugin usage events into the same counters."""
 
+from .host import CLAUDE_MODELS, MESSAGES_AGENTS
+
 
 def _count(raw, *names):
     for name in names:
@@ -22,9 +24,9 @@ def normalize(agent, raw):
     )
     written = _count(raw, "cache_write_input_tokens", "cache_creation_input_tokens")
     reasoning = _count(raw, "reasoning_output_tokens", "thinking_tokens")
-    # Codex includes cache hits in input. The deployed agy and DSH Messages
+    # Codex includes cache hits in input. The deployed agy and Messages
     # clients report cache reads separately from their regular input counters.
-    if agent in ("agy", "dsh"):
+    if agent == "agy" or agent in MESSAGES_AGENTS:
         inputs += (cached or 0) + (written or 0)
     return {
         "input_tokens": inputs,
@@ -46,12 +48,12 @@ def usage_events(agent, kind, data):
     elif kind in ("usage", "usage_summary"):
         # The common event format already includes cache hits in input.
         yield kind, index, normalize(None, raw)
-    elif agent == "dsh" and kind == "response":
+    elif agent in MESSAGES_AGENTS and kind == "response":
         if index is not None:
             yield "request", index, None
         if data.get("complete") is True:
             yield "usage", index, normalize(agent, raw)
-    elif agent == "codex" and kind == "turn" and state == "end":
+    elif (agent == "codex" or agent in CLAUDE_MODELS) and kind == "turn" and state == "end":
         yield "usage_summary", None, normalize(agent, raw)
     elif agent == "agy":
         if kind == "response" and data.get("source") == "generation_log":

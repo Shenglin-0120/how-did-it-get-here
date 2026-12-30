@@ -88,7 +88,8 @@ class TestAdapters(unittest.TestCase):
                     file.write_text(file.name)
                     file.chmod(0o755)
             else:
-                cli.touch()
+                cli.write_text("fixture")
+                cli.chmod(0o755)
             config = {"home": str(home), "binary": str(cli), "devbox": "test-devbox"}
             if name == "dsh":
                 ca = self.root / "custom-ca.pem"
@@ -269,7 +270,7 @@ class TestAdapters(unittest.TestCase):
                 if expected == "service_error" and name != "agy":
                     child.stdout = [b'{"type":"error","message":"HTTP 429"}']
                 deadline = client.now() + 60 * 10**9
-                client.main(name, "fixture", deadline, 60, "sample")
+                client.main(host.cli_name(name), "fixture", deadline, 60, "sample")
 
             cmd = popen.call_args.args[0]
             self.assertEqual(cmd[-1], "sample")
@@ -282,6 +283,10 @@ class TestAdapters(unittest.TestCase):
                 self.assertIn("otel.log_user_prompt=false", cmd)
                 self.assertEqual(options["env"]["RUST_LOG"], "error,codex_otel.trace_safe=info")
                 self.assertEqual(options["stderr"], subprocess.PIPE)
+            elif name in host.CLAUDE_MODELS:
+                self.assertNotIn("RUST_LOG", options["env"])
+                data = json.loads(cmd[cmd.index("--mcp-config") + 1])
+                self.assertEqual(data["mcpServers"]["gethere"]["args"][-2:], [str(marker), str(deadline)])
             else:
                 self.assertEqual(options["env"]["RUST_LOG"], "warn")
                 self.assertEqual(options["stderr"], subprocess.STDOUT)

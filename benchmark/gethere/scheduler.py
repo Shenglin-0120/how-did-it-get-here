@@ -16,7 +16,7 @@ from .outcomes import INTERRUPTIONS, outcome, retryable
 from .runtime import MAX_SLOTS, Trial, read, recording_space, stamp
 
 
-def dispatch_info(specs, schedule, start_before, jobs=None, workers=None):
+def dispatch_info(specs, schedule, start_before, jobs=None, workers=None, *, backend="docker"):
     if schedule not in ("shared", "per_agent"):
         raise ValueError("Unknown schedule")
     agents = list(dict.fromkeys(t["agent"] for t in specs))
@@ -25,9 +25,12 @@ def dispatch_info(specs, schedule, start_before, jobs=None, workers=None):
             raise ValueError("Workers must match the selected adapters and fit available slots")
         schedule = "per_agent"
     lanes = list(workers or agents) if schedule == "per_agent" else []
+    if backend == "native" and (len(lanes) > 1 or jobs not in (None, 1)):
+        raise ValueError("Native has one slot. Select a single queue with --workers AGENT")
     if lanes and jobs is not None and jobs != len(lanes):
         raise ValueError("Use one job per agent or explicitly assign one worker per slot")
     return dict(
+        backend=backend,
         schedule=schedule,
         slot_agents=lanes,
         jobs=jobs or len(lanes) or 1,
@@ -44,6 +47,8 @@ def remaining(base, name, specs, retries, dispatch):
     summary = read(parent / "summary.json")
     if summary["batch"] != name or summary["review_needed"]:
         raise ValueError("Batch not cleared for continuation")
+    if old.get("backend", "docker") != dispatch["backend"]:
+        raise ValueError("Keep the original batch backend")
     if old["slot_agents"] != dispatch["slot_agents"] or old["retries"] != retries:
         raise ValueError("Keep the original slots and retry limit")
     for path in base.glob("batch_*/plan.json"):
@@ -81,8 +86,11 @@ def remaining(base, name, specs, retries, dispatch):
         status = read(run / "status.json")
         expected = dict(task, attempt_id=aid, attempt=counts.get(key, 0) + 1, group="primary")
         expected.update(phase=row["phase"], included=row["included"])
+        if row["included"] and "expected_model" in task:
+            expected["model"] = task["expected_model"]
         if (
             not expected.items() <= status.items()
+            or status.get("backend", "docker") != dispatch["backend"]
             or row["attempt"] != expected["attempt"]
             or digest(run / "status.json")
             != read(run / "driver/evidence.json")["sha256"]["status.json"]
@@ -125,9 +133,15 @@ def batch(
     continuation=None,
     workers=None,
     report=None,
+    backend="docker",
 ):
-    jobs = len(read(checks)["slots"])
-    dispatch = dispatch_info(specs, schedule, start_before, jobs, workers)
+    preflight = read(checks)
+    if preflight.get("backend", "docker") != backend:
+        raise ValueError("Preflight backend mismatch")
+    jobs = len(preflight["slots"])
+    if not 1 <= jobs <= len(cpu_pairs) or preflight.get("all_healthy") is False:
+        raise ValueError("No valid preflight for the assigned slots")
+    dispatch = dispatch_info(specs, schedule, start_before, jobs, workers, backend=backend)
     lanes = dispatch["slot_agents"]
     if continuation:
         table, history = remaining(base, continuation, specs, retries, dispatch)
@@ -194,6 +208,7 @@ def batch(
                 trial = Trial(
                     base,
                     **task,
+                    backend=backend,
                     config=settings.get(agent, {}),
                     slot=slot,
                     cpu_pair=cpu_pairs[slot],
@@ -256,8 +271,12 @@ def batch(
                 halt.set()
                 raise
 
-    with ThreadPoolExecutor(max_workers=jobs) as pool:
-        list(pool.map(worker, range(jobs)))
+    if jobs == 1:
+        # Native's instance lease belongs to the calling context.
+        worker(0)
+    else:
+        with ThreadPoolExecutor(max_workers=jobs) as pool:
+            list(pool.map(worker, range(jobs)))
     unstarted = Counter(t["agent"] for t in table if t["trial_id"] not in started)
     summary = dict(
         **dispatch,

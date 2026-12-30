@@ -87,7 +87,9 @@ class TestCheckpoints(unittest.TestCase):
 
         adapter = Mock(spec=runtime.adapters.Adapter, model=status["model"])
         with (
-            patch.object(runtime, "environment", return_value={}),
+            patch.object(
+                runtime, "environment", return_value={"recording": runtime.recording_profile("libx264")}
+            ),
             patch.object(runtime.adapters, "create_adapter", return_value=adapter),
             patch.object(runtime, "validate_templates", side_effect=AssertionError("frozen worlds")),
             patch.object(subprocess, "Popen", side_effect=AssertionError("external process")),

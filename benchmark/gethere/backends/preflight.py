@@ -16,7 +16,7 @@ from ..evidence import atomic
 from ..health import gpu
 from ..match_clock import STOP_MANUAL
 from ..perf_d import grade_run
-from ..recording import Recorder
+from ..recording import Recorder, probe_codec
 from ..seed_manager import VERSION
 from ..world_data import _nbt
 from .native import NativeBackend, local_template, make_run_dir
@@ -99,6 +99,7 @@ def preflight(base, pair, cancel) -> Path:
     if cancel.is_set():
         raise InterruptedError("DEV42 preflight cancelled")
     started = time.monotonic()
+    codec = probe_codec()
     base = Path(base).resolve()
     run_id = "preflight_" + secrets.token_hex(6)
     root = base / "runs" / run_id
@@ -132,7 +133,9 @@ def preflight(base, pair, cancel) -> Path:
         cleanup.callback(backend.close)
         cleanup.callback(backend.world.close, STOP_MANUAL)
         meta = backend.start(on_ready=ready)
-        recorder = Recorder(root / "ipc", root / "recording", meta["clock_start"]["start_mono_ns"])
+        recorder = Recorder(
+            root / "ipc", root / "recording", meta["clock_start"]["start_mono_ns"], codec=codec
+        )
         recorder.start()
         try:
             rc, metrics = _verify(backend, log, cancel)

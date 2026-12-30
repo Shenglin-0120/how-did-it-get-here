@@ -27,12 +27,58 @@ _RATE = 48_000
 _HEADER = 128
 _CHUNK = 960
 
-# Archive rate only. The game, IPC producer and input audit keep their own clocks.
-DEFAULT_RECORDING = dict(
-    codec="av1_nvenc", fps=30, segment_s=300, rate_control="vbr", cq=36, maxrate="2M", bufsize="4M"
-)
+# Both archive profiles have the same peak disk budget. The game keeps its own clock.
+_ARCHIVE = dict(fps=30, segment_s=300, maxrate="2M", bufsize="4M")
+DEFAULT_RECORDING = dict(_ARCHIVE, codec="av1_nvenc", rate_control="vbr", cq=36)
+_CPU_RECORDING = dict(_ARCHIVE, codec="libx264", bitrate="1800k", preset="veryfast", threads=2)
 # Allow for peak video + 96 kb/s stereo and mux/timing overhead, not average VBR.
 RECORDING_BYTES_PER_SECOND = 300_000
+
+
+def recording_profile(codec: str) -> dict:
+    for profile in (DEFAULT_RECORDING, _CPU_RECORDING):
+        if profile["codec"] == codec:
+            return profile.copy()
+    raise ValueError("Unsupported archive profile")
+
+
+def _video_args(profile: dict) -> list[str]:
+    args = [
+        "-c:v", profile["codec"],
+        "-g", str(profile["fps"] * min(profile["segment_s"], 2)),
+        "-bf", "0",
+        "-force_key_frames", f"expr:gte(t,n_forced*{profile['segment_s']})",
+        "-b:v", profile.get("bitrate", "0"),
+    ]
+    if "maxrate" in profile:
+        args += ["-maxrate", profile["maxrate"], "-bufsize", profile["bufsize"]]
+    if profile["codec"] == "libx264":
+        return args + [
+            "-preset", profile["preset"], "-threads", str(profile["threads"]), "-pix_fmt", "yuv420p"
+        ]
+    args += ["-rc", profile.get("rate_control", "cbr")]
+    if "cq" in profile:
+        args += ["-cq", str(profile["cq"])]
+    return args + ["-preset", "p4", "-tune", "hq", "-forced-idr", "1"]
+
+
+def probe_codec() -> str:
+    """Open a real encoder before launching DEV42. Never switch during a trial."""
+    failures = []
+    for profile in (DEFAULT_RECORDING, _CPU_RECORDING):
+        cmd = [
+            "ffmpeg", "-nostdin", "-v", "error", "-filter_threads", "1",
+            "-f", "rawvideo", "-video_size", "1280x720", "-pixel_format", "bgra",
+            "-framerate", str(profile["fps"]), "-i", "pipe:0",
+            *_video_args(profile), "-f", "null", "-",
+        ]
+        try:
+            sp.run(cmd, input=bytes(1280 * 720 * 4), stderr=sp.PIPE, check=True, timeout=10)
+            return profile["codec"]
+        except (sp.CalledProcessError, sp.TimeoutExpired) as exc:
+            error = (exc.stderr or b"").decode(errors="replace").strip()
+            failures.append(f"{profile['codec']}: {error[:200] or type(exc).__name__}")
+    raise RuntimeError("No working recording encoder. " + " / ".join(failures))
 
 
 def _now() -> int:
@@ -99,11 +145,14 @@ class Recorder:
         self.ipc, self.out = Path(ipc_dir), Path(output_dir)
         self.start_ns, self.offset_ms = int(start_ns), int(offset_ms)
         self.fps, self.codec, self.segment_s = fps, codec, segment_s
-        if codec == "av1_nvenc" and bitrate is None:
-            self.profile = dict(DEFAULT_RECORDING, fps=fps, segment_s=segment_s)
+        if codec in ("av1_nvenc", "libx264") and bitrate is None:
+            self.profile = recording_profile(codec)
+            self.profile.update(fps=fps, segment_s=segment_s)
         else:
-            # Preserve explicit bitrate overrides and the CPU test encoder.
+            # Explicit diagnostic overrides do not affect the benchmark profiles.
             self.profile = dict(codec=codec, fps=fps, segment_s=segment_s, bitrate=bitrate or "3M")
+            if codec == "libx264":
+                self.profile.update(preset=_CPU_RECORDING["preset"], threads=_CPU_RECORDING["threads"])
         self._abort = threading.Event()
         self._stopping = threading.Event()
         self._captured = threading.Event()
@@ -187,7 +236,7 @@ class Recorder:
                 self._proc.kill()
 
     def _command(self, audio_fd: int) -> list[str]:
-        args = [
+        return [
             "ffmpeg",
             "-nostdin",
             "-hide_banner",
@@ -226,38 +275,7 @@ class Recorder:
             "0:v",
             "-map",
             "1:a",
-            "-c:v",
-            self.codec,
-            "-g",
-            str(self.fps * min(self.segment_s, 2)),
-            "-bf",
-            "0",
-            "-force_key_frames",
-            f"expr:gte(t,n_forced*{self.segment_s})",
-        ]
-        profile = self.profile
-        if "cq" in profile:
-            args += [
-                "-rc",
-                profile["rate_control"],
-                "-cq",
-                str(profile["cq"]),
-                "-b:v",
-                "0",
-                "-maxrate",
-                profile["maxrate"],
-                "-bufsize",
-                profile["bufsize"],
-            ]
-        else:
-            args += ["-b:v", profile["bitrate"]]
-            if self.codec != "libx264":
-                args += ["-rc", "cbr"]
-        if self.codec == "libx264":
-            args += ["-preset", "veryfast", "-threads", "2", "-pix_fmt", "yuv420p"]
-        else:
-            args += ["-preset", "p4", "-tune", "hq", "-forced-idr", "1"]
-        return args + [
+            *_video_args(self.profile),
             "-c:a",
             "libopus",
             "-b:a",
@@ -508,7 +526,8 @@ class Recorder:
                         "-of",
                         "json",
                         "-show_entries",
-                        "stream=codec_type,codec_name,start_time,nb_read_packets,sample_rate,channels",
+                        "stream=codec_type,codec_name,r_frame_rate,start_time,"
+                        "nb_read_packets,sample_rate,channels",
                         str(path),
                     ],
                     stderr=sp.PIPE,
@@ -517,6 +536,9 @@ class Recorder:
             )
             streams = {s["codec_type"]: s for s in stream_info["streams"]}
             video, audio = streams["video"], streams["audio"]
+            expected_codec = "h264" if self.codec == "libx264" else self.codec.removesuffix("_nvenc")
+            if video["codec_name"] != expected_codec or video["r_frame_rate"] != f"{self.fps}/1":
+                raise RuntimeError(f"unexpected video stream in part {part}")
             if (
                 audio["codec_name"] != "opus"
                 or int(audio["channels"]) != 2

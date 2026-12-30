@@ -9,7 +9,7 @@ from typing import Callable, Protocol
 from .host import DEFAULT_MODELS, CLIAdapter, preflight_cli
 from .smoke import SmokeAdapter
 
-DEFAULT_AGENTS = tuple(DEFAULT_MODELS)
+DEFAULT_AGENTS = ("codex", "dsh", "agy")  # Legacy manifests omit the explicit system list.
 
 
 class Adapter(Protocol):
@@ -52,5 +52,5 @@ def create_adapter(name: str, *, config: dict, stage: Path, logs: Path) -> Adapt
 
 
 register_adapter("smoke", SmokeAdapter, lambda cfg: {"ok": True, "model": SmokeAdapter.model})
-for name in DEFAULT_AGENTS:
+for name in DEFAULT_MODELS:
     register_adapter(name, partial(CLIAdapter, name), partial(preflight_cli, name))

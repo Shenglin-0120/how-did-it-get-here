@@ -297,7 +297,73 @@ def dsh_event(action, record):
             report_cli_error(reason)
 
 
-EVENT_HANDLERS = {"codex": codex_event, "agy": agy_event, "dsh": dsh_event}
+CONSOLE = "mcp__gethere__console"
+
+
+def claude_command(binary, model, prompt, deadline):
+    server = {"command": sys.executable, "args": mcp_args(deadline)}
+    return [
+        binary or "/usr/local/bin/claude",
+        *"--bare --disable-slash-commands --no-session-persistence --strict-mcp-config".split(),
+        "--mcp-config",
+        json.dumps({"mcpServers": {"gethere": server}}),
+        "--tools",
+        "",  # Disable built-ins. --allowedTools alone only pre-approves a tool.
+        "--allowedTools",
+        CONSOLE,
+        *"--permission-mode dontAsk --verbose --output-format stream-json --model".split(),
+        model,
+        "-p",
+        prompt,
+    ]
+
+
+def claude_event(action, record):
+    # The Messages route meters each inference. Assistant chunks and tool calls
+    # may repeat its usage; only the final CLI aggregate is a separate check.
+    subtype = record.get("subtype")
+    if action == "result":
+        emit("turn", state="end", usage=usage(record.get("usage")))
+        if record.get("permission_denials"):
+            return emit("adapter_error", reason="tool_permission_denied", source="cli")
+        if type(status := record.get("api_error_status")) is int and 400 <= status < 600:
+            return emit("service_error", reason=f"http_{status}", source="cli")
+        if record.get("is_error") or subtype != "success":
+            report_cli_error({"error": record.get("errors")}, fallback="claude_result_error")
+    elif action == "system" and subtype == "init":
+        tools = record.get("tools")
+        if not isinstance(tools, list) or CONSOLE not in tools:
+            return emit("adapter_error", reason="gethere_mcp_unavailable", source="startup")
+        if tools != [CONSOLE]:
+            return emit("protocol_error", reason="unexpected_native_tool")
+        version = record.get("claude_code_version")
+        fields = {"cli_version": version} if re.fullmatch(r"\d+\.\d+\.\d+", str(version)) else {}
+        emit("turn", state="start", **fields)
+    elif action == "system" and subtype == "api_retry":
+        emit("service_error", reason="api_retry", source="cli")
+    elif action == "rate_limit_event":
+        if (record.get("rate_limit_info") or {}).get("status") == "rejected":
+            emit("service_error", reason="rate_limit", source="cli")
+    elif action == "error" or (action == "assistant" and record.get("error")):
+        report_cli_error(record)
+    elif action in ("assistant", "user"):
+        for block in (record.get("message") or {}).get("content") or []:
+            if not isinstance(block, dict):
+                continue
+            if action == "assistant" and block.get("type") == "tool_use":
+                if block.get("name") != CONSOLE:
+                    return emit("protocol_error", reason="unexpected_native_tool")
+                emit("tool", state="start")
+            elif action == "user" and block.get("type") == "tool_result":
+                emit("tool", state="end")
+
+
+EVENT_HANDLERS = {
+    "codex": codex_event,
+    "agy": agy_event,
+    "dsh": dsh_event,
+    "claude": claude_event,
+}
 
 
 def cli_line(name, raw):
@@ -316,6 +382,18 @@ def cli_line(name, raw):
         action = record.get("type") or record.get("event")
         if isinstance(action, str):
             EVENT_HANDLERS[name](action, record)
+
+
+def messages_route(env, login, model, deadline, cleanup, *, claude):
+    sys.path.insert(0, env.pop("GETHERE_MODULES", str(ROOT)))
+    from route import open_route
+
+    ca = Path(env.pop("GETHERE_CA", "/run/ca.pem"))
+    route = open_route(deadline, model, emit, login=login, ca=ca, claude=claude)
+    cleanup.callback(route.server_close)
+    cleanup.callback(route.shutdown)
+    cleanup.callback(route.done.set)
+    return f"http://127.0.0.1:{route.server_port}", route.ticket
 
 
 def prepare(name, model, deadline, budget, prompt, cleanup):
@@ -358,17 +436,29 @@ def prepare(name, model, deadline, budget, prompt, cleanup):
         env["CODEX_HOME"] = str(cfg)
         env["RUST_LOG"] = "error,codex_otel.trace_safe=info"
         cmd = codex_command(model, prompt, budget, deadline)
+    elif name == "claude":
+        url, ticket = messages_route(env, login, model, deadline, cleanup, claude=True)
+        # Ignore provider, user and proxy settings inherited from the devbox image.
+        keep = ("HOME", "PATH", "TMPDIR", "LANG", "USER", "LOGNAME", "NO_PROXY", "no_proxy")
+        env = {k: env[k] for k in keep if k in env}
+        env.update(
+            ANTHROPIC_API_KEY=ticket,
+            ANTHROPIC_BASE_URL=url,
+            ANTHROPIC_DEFAULT_HAIKU_MODEL=model,
+            ANTHROPIC_DEFAULT_SONNET_MODEL=model,
+            ANTHROPIC_DEFAULT_OPUS_MODEL=model,
+            ANTHROPIC_DEFAULT_FABLE_MODEL=model,
+            CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC="1",
+            CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT="0",
+            ENABLE_TOOL_SEARCH="false",
+            MCP_TOOL_TIMEOUT=str(budget * 1000),
+            API_TIMEOUT_MS=str(budget * 1000),
+        )
+        cmd = claude_command(binary, model, prompt, deadline)
     elif name == "dsh":
-        sys.path.insert(0, env.pop("GETHERE_MODULES", str(ROOT)))
+        url, ticket = messages_route(env, login, model, deadline, cleanup, claude=False)
         from dsh_config import make_config
-        from route import open_route
 
-        ca = Path(env.pop("GETHERE_CA", "/run/ca.pem"))
-        route = open_route(deadline, model, emit, login=login, ca=ca)
-        url = f"http://127.0.0.1:{route.server_port}"
-        cleanup.callback(route.server_close)
-        cleanup.callback(route.shutdown)
-        cleanup.callback(route.done.set)
         profile = home / ".dsh"
         overlay = make_config(
             profile,
@@ -383,7 +473,7 @@ def prepare(name, model, deadline, budget, prompt, cleanup):
         )
         env.update(
             DSH_HOME=str(profile),
-            DEEPSEEK_API_KEY=route.ticket,
+            DEEPSEEK_API_KEY=ticket,
             DEEPSEEK_BASE_URL=url,
             DSH_TELEMETRY_DISABLED="1",
             TERM="dumb",

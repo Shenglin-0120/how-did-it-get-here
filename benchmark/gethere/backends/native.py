@@ -1,4 +1,4 @@
-"""Single-instance Linux Native backend for unscored trials only."""
+"""Linux Native backend. One instance lease covers preflight and sequential trials."""
 
 from __future__ import annotations
 
@@ -113,7 +113,10 @@ def check(base, settings):
             )
         except (OSError, subprocess.SubprocessError):
             encoders = ""
-        missing.extend(e for e in ("av1_nvenc", "libopus") if e not in encoders)
+        if "libopus" not in encoders:
+            missing.append("libopus")
+        if "av1_nvenc" not in encoders and "libx264" not in encoders:
+            missing.append("av1_nvenc or libx264")
     try:
         _metadata(base)
     except (OSError, ValueError, KeyError):
@@ -127,7 +130,6 @@ def check(base, settings):
     load = gpu()
     return dict(
         backend="native",
-        formal_ready=False,
         missing=missing,
         agents=agents,
         gpu=load,
@@ -143,7 +145,7 @@ def make_run_dir(path):
 
 @contextlib.contextmanager
 def instance(base):
-    """Hold a single lease across preflight, the trial and any smoke continuation."""
+    """Hold a single lease across preflight, the queue and any smoke continuation."""
     if sys.platform != "linux" or platform.machine() != "x86_64" or os.geteuid():
         raise PermissionError("Native execution requires Linux x86_64 root")
     fd = os.open(LOCK, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)

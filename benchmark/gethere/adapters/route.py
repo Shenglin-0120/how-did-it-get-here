@@ -1,9 +1,10 @@
-"""Single-run DSH loopback gateway with request timing and strict stream checks."""
+"""Single-run Messages loopback gateway with request timing and strict stream checks."""
 
 from __future__ import annotations
 
 import hmac
 import http.client
+import ipaddress
 import itertools
 import json
 import secrets
@@ -13,11 +14,6 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlsplit
-
-if __package__:
-    from .dsh_config import TOOLS
-else:  # The staged CLI imports siblings directly from /bridge.
-    from dsh_config import TOOLS
 
 
 def now():
@@ -43,21 +39,28 @@ def stop_reason(obj):
     return None
 
 
-def credentials(login=Path("/run/login"), ca=Path("/run/ca.pem")):
+def credentials(login=Path("/run/login"), ca=Path("/run/ca.pem"), *, claude=False):
     settings = json.loads(login.read_text())["env"]
     url = urlsplit(settings["ANTHROPIC_BASE_URL"])
     if (
-        url.scheme != "https"
-        or not url.hostname
+        not url.hostname
         or url.port == 0
         or url.username is not None
         or url.path not in ("", "/")
         or url.query
         or url.fragment
     ):
-        raise ValueError("ANTHROPIC_BASE_URL must be an HTTPS origin")
+        raise ValueError("Expected an origin without path, query or credentials")
+    token = settings.get("ANTHROPIC_AUTH_TOKEN", "")
+    if claude and url.scheme == "http":
+        # For a local model server, never put a provider secret on a plaintext hop.
+        if not token and ipaddress.ip_address(url.hostname).is_loopback and url.port:
+            return url.hostname, url.port, "", None
+        raise ValueError("Plain HTTP requires a tokenless loopback server and an explicit port")
+    if url.scheme != "https" or not isinstance(token, str) or not token.strip():
+        raise ValueError("Expected an HTTPS origin and ANTHROPIC_AUTH_TOKEN")
     ctx = ssl.create_default_context(cafile=ca if ca.is_file() else None)
-    return url.hostname, url.port or http.client.HTTPS_PORT, settings["ANTHROPIC_AUTH_TOKEN"], ctx
+    return url.hostname, url.port or http.client.HTTPS_PORT, token, ctx
 
 
 class Gate(BaseHTTPRequestHandler):
@@ -124,7 +127,7 @@ class Gate(BaseHTTPRequestHandler):
         if request.get("model") != gateway.model:
             gateway.emit("protocol_error", reason="unexpected_model")
             return self.reject(400)
-        tools = [t for t in request.get("tools", []) if t.get("name") in TOOLS]
+        tools = [t for t in request.get("tools", []) if t.get("name") in gateway.tools]
         if tools:
             request["tools"] = tools
         else:
@@ -145,19 +148,23 @@ class Gate(BaseHTTPRequestHandler):
         remaining = (gateway.deadline - start) / 1e9
         if remaining <= 0:
             return self.reject(409)
-        conn = http.client.HTTPSConnection(
-            gateway.hostname, gateway.port, timeout=remaining, context=gateway.ctx
-        )
+        if gateway.token:
+            conn = http.client.HTTPSConnection(
+                gateway.hostname, gateway.port, timeout=remaining, context=gateway.ctx
+            )
+        else:
+            conn = http.client.HTTPConnection(gateway.hostname, gateway.port, timeout=remaining)
         status, sent, first, complete, error = 0, False, None, False, None
         stats = {}
         reason = None
         try:
             headers = {
-                "Authorization": "Bearer " + gateway.token,
                 "Content-Type": "application/json",
                 "anthropic-version": self.headers.get("anthropic-version", "2023-06-01"),
                 "Accept": "text/event-stream" if request.get("stream") else "application/json",
             }
+            if gateway.token:
+                headers["Authorization"] = "Bearer " + gateway.token
             conn.request("POST", "/v1/messages", body=body, headers=headers)
             res = conn.getresponse()
             status = res.status
@@ -225,10 +232,19 @@ class Gate(BaseHTTPRequestHandler):
             )
 
 
-def open_route(deadline, model, emit, *, login=Path("/run/login"), ca=Path("/run/ca.pem")):
-    hostname, port, token, ctx = credentials(login, ca)
+def open_route(
+    deadline, model, emit, *, login=Path("/run/login"), ca=Path("/run/ca.pem"), claude=False
+):
+    if claude:
+        tools = ("mcp__gethere__console",)
+    elif __package__:
+        from .dsh_config import TOOLS as tools
+    else:
+        from dsh_config import TOOLS as tools
+    hostname, port, token, ctx = credentials(login, ca, claude=claude)
     gate = ThreadingHTTPServer(("127.0.0.1", 0), Gate)
     gate.ticket = secrets.token_hex(28)
+    gate.tools = tools
     gate.hostname, gate.port, gate.token, gate.ctx = hostname, port, token, ctx
     gate.deadline, gate.model, gate.emit = deadline, model, emit
     gate.counter = itertools.count(1)

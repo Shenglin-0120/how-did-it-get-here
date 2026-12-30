@@ -12,8 +12,10 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+from unittest.mock import Mock, patch
 
-from gethere.recording import DEFAULT_RECORDING, Recorder, _now, _pcm
+from gethere import runtime as rt
+from gethere.recording import DEFAULT_RECORDING, Recorder, _now, _pcm, probe_codec, recording_profile
 
 
 class Synthetic:
@@ -87,6 +89,52 @@ class TestRecording(unittest.TestCase):
             self.assertEqual(cmd[cmd.index(flag) + 1], value)
         self.assertNotIn("cbr", cmd)
 
+    def test_probe_uses_recording_options_and_falls_back_before_play(self):
+        failure = subprocess.CalledProcessError(1, "ffmpeg", stderr=b"NVENC unavailable")
+        with patch.object(subprocess, "run") as run:
+            self.assertEqual(probe_codec(), "av1_nvenc")
+            run.assert_called_once()
+            self.assertIn("av1_nvenc", run.call_args.args[0])
+            run.side_effect = [failure, None]
+            self.assertEqual(probe_codec(), "libx264")
+            cpu_probe = run.call_args.args[0]
+            run.side_effect = [subprocess.TimeoutExpired("ffmpeg", 10), failure]
+            with self.assertRaisesRegex(RuntimeError, "av1_nvenc.*libx264"):
+                probe_codec()
+        rec = Recorder(Path("."), Path("rec"), 1, codec="libx264")
+        rec._width, rec._height = 1280, 720
+        for cmd in (cpu_probe, rec._command(4)):
+            for flag, value in {
+                "-c:v": "libx264", "-framerate": "30", "-b:v": "1800k", "-maxrate": "2M",
+                "-bufsize": "4M", "-threads": "2", "-preset": "veryfast",
+            }.items():
+                self.assertEqual(cmd[cmd.index(flag) + 1], value)
+            self.assertNotIn("-cq", cmd)
+            self.assertNotIn("-rc", cmd)
+
+    def test_trial_locks_preflight_profile_without_probing_again(self):
+        with (
+            tempfile.TemporaryDirectory() as temp,
+            patch.object(rt, "gpu", return_value={"vram_mib": 42}),
+            patch.object(rt.shutil, "which", return_value="fixture"),
+            patch.object(rt.shutil, "disk_usage", return_value=Mock(free=10**11)),
+            patch.object(os, "sched_getaffinity", return_value={0}, create=True),
+            patch.object(rt, "probe_codec", side_effect=AssertionError),
+        ):
+            base = Path(temp)
+            path = base / "preflight.json"
+            cpu = recording_profile("libx264")
+            status = dict(cpu, ok=True)
+            slot = dict(world_cpus="1", agent_cpus="2", health_verdict="HEALTHY", recording=status)
+            report = dict(backend="native", all_healthy=True, slots=[slot])
+            path.write_text(json.dumps(report))
+            args = (base, "smoke", {}, 0, 30, path, ("1", "2"))
+            self.assertEqual(rt.environment(*args, backend="native")["recording"], cpu)
+            status["maxrate"] = "4M"
+            path.write_text(json.dumps(report))
+            with self.assertRaisesRegex(ValueError, "profile mismatch"):
+                rt.environment(*args, backend="native")
+
     def test_missing_source_reports_error(self):
         with tempfile.TemporaryDirectory() as d:
             out = Path(d) / "out"
@@ -113,8 +161,6 @@ class TestRecording(unittest.TestCase):
                 if legacy:
                     src.fb[96:128] = bytes(32)
                 # Stop the synchronous test poller once it has seen seq=3.
-                from unittest.mock import patch
-
                 with patch.object(rec._stopping, "is_set", side_effect=[False, True]):
                     rec._poll(src.fb, None)
                 self.assertEqual(rec._frames.qsize(), expected)
@@ -182,6 +228,10 @@ class TestRecording(unittest.TestCase):
                 if codec == "av1_nvenc":
                     self.assertEqual(video["codec_name"], "av1")
                     self.assertEqual(metadata["cq"], 36)
+                elif codec == "libx264":
+                    self.assertEqual(video["codec_name"], "h264")
+                    self.assertEqual(metadata["bitrate"], "1800k")
+                    self.assertEqual(metadata["maxrate"], "2M")
                 self.assertEqual(audio["codec_name"], "opus")
                 self.assertEqual(int(video["nb_read_packets"]), item["frame_count"])
                 self.assertEqual(item["first_frame"], n)

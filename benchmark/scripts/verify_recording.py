@@ -23,7 +23,7 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from gethere.recording import Recorder, _now
+from gethere.recording import Recorder, _now, probe_codec
 from tests.test_recording import Synthetic
 
 
@@ -70,13 +70,14 @@ def trial(params: tuple) -> dict:
 
 def main() -> int:
     opts = argparse.ArgumentParser(description=__doc__)
-    opts.add_argument("--codec", choices=("libx264", "av1_nvenc"), default="libx264")
+    opts.add_argument("--codec", choices=("libx264", "av1_nvenc"), help="default: probe as in DEV42")
     opts.add_argument("--streams", type=int, choices=range(1, 6), default=1)
     opts.add_argument("--seconds", type=float, default=3.5)
     args = opts.parse_args()
     if not (1.0 <= args.seconds <= 600):
         opts.error("--seconds must be between 1 and 600")
-    jobs = [(slot + 1, args.streams, args.seconds, args.codec) for slot in range(args.streams)]
+    codec = args.codec or probe_codec()
+    jobs = [(slot + 1, args.streams, args.seconds, codec) for slot in range(args.streams)]
     with multiprocessing.get_context("spawn").Pool(args.streams) as pool:
         results = pool.map(trial, jobs)
     print(json.dumps(dict(synthetic=True, results=results), indent=2))

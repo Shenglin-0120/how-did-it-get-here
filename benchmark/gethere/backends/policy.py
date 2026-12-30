@@ -1,4 +1,4 @@
-"""Trusted single-threaded launcher for Linux Native development commands.
+"""Trusted single-threaded launcher for Linux Native commands.
 
 Invoked with isolated Python, never as a preexec_fn. Nothing from the workspace
 is imported here. The final exec gets a fresh environment and one input stream.

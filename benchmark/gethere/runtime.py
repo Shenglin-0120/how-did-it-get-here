@@ -32,7 +32,7 @@ from .match_clock import (
 from .orchestrator import start_run, stop_run
 from .outcomes import INTERRUPTIONS, SCORED, outcome, verdict
 from .provenance import Workspace, sandbox_scope
-from .recording import DEFAULT_RECORDING, RECORDING_BYTES_PER_SECOND, Recorder
+from .recording import RECORDING_BYTES_PER_SECOND, Recorder, probe_codec, recording_profile
 from .seed_manager import MARKER, local_template, parse_seed
 from .usage import TokenMeter
 from .world_data import check_world
@@ -69,10 +69,12 @@ def target_prompt(target):
     return f"Complete the Minecraft advancement “{node['title_en']}”."
 
 
-def plan(config=CANDIDATES, agents=adapters.DEFAULT_AGENTS, *, raw=None):
+def plan(config=CANDIDATES, agents=None, *, raw=None):
     if raw is None:
         raw = Path(config).read_bytes()
     spec = json.loads(raw)
+    if agents is None:
+        agents = spec.get("agents", adapters.DEFAULT_AGENTS)
     if spec["minecraft_java"] != "26.4.1":
         raise ValueError("Wrong version")
     nodes = read(GRAPH)["nodes"]
@@ -98,6 +100,13 @@ def plan(config=CANDIDATES, agents=adapters.DEFAULT_AGENTS, *, raw=None):
         raise ValueError("Use distinct, non-development adapters")
     if "agents" in spec and list(agents) != spec["agents"]:
         raise ValueError("Agent order differs from the experiment manifest")
+    models = spec.get("models")
+    if "models" in spec and (
+        not isinstance(models, dict)
+        or set(models) != set(agents)
+        or not all(isinstance(m, str) and m.strip() for m in models.values())
+    ):
+        raise ValueError("Specify one model ID for each system in the manifest")
     if spec.get("world_manifest_sha256", FREEZE) != FREEZE:
         raise ValueError("Experiment requires a different world set")
     for t in tasks:
@@ -108,7 +117,7 @@ def plan(config=CANDIDATES, agents=adapters.DEFAULT_AGENTS, *, raw=None):
         raise ValueError("Unknown schedule")
     # Independent lanes follow the manifest exactly. Shared batches rotate pairings.
     ordered = schedule == "per_agent"
-    return [
+    trials = [
         dict(
             target=tasks[i if ordered else (i + j) % len(tasks)]["id"],
             world_id=w,
@@ -120,6 +129,10 @@ def plan(config=CANDIDATES, agents=adapters.DEFAULT_AGENTS, *, raw=None):
         for j, w in enumerate(worlds)
         for k, agent in enumerate(agents)
     ]
+    if models:
+        for trial in trials:
+            trial["expected_model"] = models[trial["agent"]]
+    return trials
 
 
 def validate_templates(base):
@@ -243,14 +256,21 @@ def environment(base, name, config, slot, budget, preflight_path, cpu_pair, *, b
         r = read(preflight_path)
         if r.get("backend", "docker") != backend:
             raise ValueError("Preflight backend mismatch")
-        if not r["all_healthy"] or not any(
-            (x["world_cpus"], x["agent_cpus"]) == cpu_pair
+        verified = [
+            x["recording"]
+            for x in r["slots"]
+            if (x["world_cpus"], x["agent_cpus"]) == cpu_pair
             and x["health_verdict"] == "HEALTHY"
             and x.get("recording", {}).get("ok")
-            for x in r["slots"]
-        ):
+        ]
+        if not r["all_healthy"] or len(verified) != 1:
             raise ValueError("Unverified CPU slot")
-    elif name != "smoke":
+        recording = recording_profile(verified[0].get("codec"))
+        if any(verified[0].get(k) != v for k, v in recording.items()):
+            raise ValueError("Preflight recording profile mismatch")
+    elif name == "smoke":
+        recording = recording_profile(probe_codec())
+    else:
         raise ValueError("Missing active preflight")
     free = shutil.disk_usage(base).free
     if free < recording_space(budget):
@@ -268,6 +288,7 @@ def environment(base, name, config, slot, budget, preflight_path, cpu_pair, *, b
     return dict(
         **platform,
         adapter=info,
+        recording=recording,
         host_gpu=load,
         free_bytes=free,
         slot=slot,
@@ -373,12 +394,13 @@ class Trial:
         attempt=1,
         acceptance=False,
         primary_sha256=None,
+        expected_model=None,
         backend="docker",
     ):
         if backend not in ("docker", "native"):
             raise ValueError("Unknown execution backend")
-        if backend == "native" and (slot != 0 or primary_sha256 is not None):
-            raise ValueError("Native supports unscored single trials on slot 1 only")
+        if backend == "native" and slot != 0:
+            raise ValueError("Native supports slot 1 only")
         self.backend, self.native = backend, None
         self.base = Path(base).resolve()
         self.agent = agent
@@ -431,6 +453,8 @@ class Trial:
         )
         if backend == "native":
             self.status["backend"] = backend
+        if expected_model is not None:
+            self.status["expected_model"] = expected_model
         self.adapter = self.j = self.clock = self.mon = self.rec = self.trace = self.bridge = None
         self.env_started = False
         self.stop_reason = STOP_MANUAL
@@ -506,10 +530,13 @@ class Trial:
                 self.agent, config=self.config, stage=self.stage, logs=self.logs
             )
         self.adapter.prepare()
+        if self.status.get("expected_model", self.adapter.model) != self.adapter.model:
+            raise ValueError("Adapter model differs from the experiment manifest")
         if self.cp:
             if m["agent"] != self.agent or m["model"] != self.adapter.model:
                 raise ValueError("Adapter or model change on continuation")
         self.status.update(model=self.adapter.model, offset_ms=self.offset)
+        self.recording = env.pop("recording")
         atomic(
             self.logs / "protocol.json",
             dict(
@@ -517,7 +544,7 @@ class Trial:
                 prompt=self.prompt,
                 environment=env,
                 mc_version="26.4.1",
-                recording=DEFAULT_RECORDING,
+                recording=self.recording,
             ),
         )
         self.update(phase="BOOTING")
@@ -575,7 +602,11 @@ class Trial:
         self.deadline = s["deadline_mono_ns"]
         self.j = Journal(self.logs / "events.jsonl", self.zero, self.offset)
         self.rec = Recorder(
-            self.root / "ipc", self.root / "recording", self.zero, offset_ms=self.offset
+            self.root / "ipc",
+            self.root / "recording",
+            self.zero,
+            offset_ms=self.offset,
+            codec=self.recording["codec"],
         )
         self.rec.start()
         self.mon = Monitor(self.root, self.j, self.rec, containers)

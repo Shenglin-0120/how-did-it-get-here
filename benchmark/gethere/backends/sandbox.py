@@ -1,4 +1,4 @@
-"""Offline command runner for Linux Native development only.
+"""Offline command runner for a dedicated Linux Native instance.
 
 The operator owns the trial directory and reserves a private UID until close().
 A chroot and process limits cannot replace per-trial namespaces and cgroups.
