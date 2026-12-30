@@ -74,5 +74,16 @@ Use `--plugin MODULE` to load trusted code that calls
 [`register_adapter(name, factory, preflight)`](./__init__.py).
 The factory receives `config`, `stage` and `logs` as keyword arguments and
 returns an `Adapter`. Pass the task prompt unchanged, expose only the console,
-and timestamp events in host `CLOCK_MONOTONIC_RAW` nanoseconds. Inherit
-`FreshOnly` when native session recovery is unavailable.
+and timestamp events in host `CLOCK_MONOTONIC_RAW` nanoseconds. Implement
+`prepare`, `start`, `poll`, `events`, `stop` and `close`. A continuation gets
+a new adapter after the runtime restores the world and workspace. Plugins
+previously inheriting `FreshOnly` can remove that import and base class.
+
+Emit a `usage` event per completed inference with a unique nonnegative
+`request_id`. Input includes cached tokens and output includes reasoning.
+Optional `request` events with matching IDs expose missing responses.
+A final `usage_summary` with the same counters is a cross-check.
+
+```json
+{"kind":"usage","request_id":7,"usage":{"input_tokens":100,"output_tokens":25}}
+```

@@ -22,7 +22,6 @@ import mmap
 import os
 import struct
 import subprocess
-import sys
 import time
 from pathlib import Path
 from typing import Any
@@ -30,9 +29,9 @@ from typing import Any
 DEFAULT_BASE = Path("/var/lib/gethere")
 
 if __package__:
-    from .match_clock import MatchClock, STOP_MANUAL, STOP_TARGET_REACHED, STOP_TIMEOUT
+    from .match_clock import STOP_MANUAL, STOP_TARGET_REACHED, STOP_TIMEOUT, MatchClock
 else:
-    from match_clock import MatchClock, STOP_MANUAL, STOP_TARGET_REACHED, STOP_TIMEOUT
+    from match_clock import STOP_MANUAL, STOP_TARGET_REACHED, STOP_TIMEOUT, MatchClock
 
 
 def _run(cmd: list[str], check: bool = True, capture: bool = False) -> subprocess.CompletedProcess[str]:
@@ -138,16 +137,15 @@ def start_run(
     lp_threads: int = 0,
     wait_ready: bool = True,
     settle_s: float = 0.0,
-    upstream_url: str = "",
-    key_file: str = "",
-    ca_cert: str = "",
-    inject_ttft_ms: float = 0.0,
-    throttle_tps: float = 0.0,
+    *,
     world_image: str = "gethere-world:latest",
     agent_image: str = "gethere-agent:latest",
     resume_dir: Path | None = None,
     on_ready=None,
+    proxy_socket: Path | None = None,
 ) -> dict[str, Any]:
+    if proxy_socket is not None and not proxy_socket.is_socket():
+        raise ValueError("Expected a running proxy Unix socket")
     base_dir = base_dir.resolve()
     mc_cache = base_dir / "mc_cache"
     run_dir = base_dir / "runs" / run_id
@@ -169,40 +167,13 @@ def start_run(
     for cname in (agent_name, world_name):
         _run(["docker", "rm", "-f", cname], check=False, capture=True)
 
-    # 0. Initialize host-owned unified MatchClock in BOOTING phase (inputs hard-blocked, elapsed=0)
+    # Initialize host-owned unified MatchClock in BOOTING phase (inputs hard-blocked, elapsed=0)
     clock_path = telem_dir / "clock.shm"
     if clock_path.exists():
         clock_path.unlink()
     clk = MatchClock(clock_path, writable=True, budget_ms=budget_s * 1000)
 
-    # 1. Start trusted host llm_proxy_d (optional when upstream_url provided)
-    proxy_proc = None
-    llm_sock = ipc_dir / "llm.sock"
-    if upstream_url:
-        proxy_cmd = [
-            sys.executable,
-            "-u",
-            str(Path(__file__).resolve().parent / "llm_proxy_d.py"),
-            "--unix-sock",
-            str(llm_sock),
-            "--upstream",
-            upstream_url,
-            "--telemetry-log",
-            str(telem_dir / "llm_telemetry.jsonl"),
-            "--inject-ttft-ms",
-            str(inject_ttft_ms),
-            "--throttle-tps",
-            str(throttle_tps),
-        ]
-        if key_file:
-            proxy_cmd.extend(["--key-file", key_file])
-        if ca_cert:
-            proxy_cmd.extend(["--ca-cert", ca_cert])
-        proxy_log = (telem_dir / "llm_proxy.log").open("w", encoding="utf-8")
-        proxy_proc = subprocess.Popen(proxy_cmd, stdout=proxy_log, stderr=subprocess.STDOUT)
-        wait_for_files([llm_sock], timeout_s=15.0)
-
-    # 2. Launch trusted gethere-world container (reads clock.shm from /run_state/telemetry/clock.shm)
+    # Launch the world with the host clock.
     eff_max_fps = max_fps if max_fps > 0 else (80 if render_mode == "gpu" else 120)
     world_cmd = [
         "docker",
@@ -272,7 +243,7 @@ def start_run(
     os.chmod(fb_shm, 0o444)
     os.chmod(audio_shm, 0o444)
 
-    # 2.5 Pre-launch untrusted gethere-agent container while clock is still BOOTING
+    # Pre-launch untrusted gethere-agent container while clock is still BOOTING
     # (input_d hard-blocks all non-ping commands until phase == RUNNING, eliminating container-start lag after HUD!)
     agent_cmd = [
         "docker",
@@ -313,12 +284,12 @@ def start_run(
         "-v",
         f"{agent_ws}:/workspace:rw",
     ]
-    if llm_sock.exists():
-        agent_cmd.extend(["-v", f"{llm_sock}:/run/gethere/ipc/llm.sock:rw"])
+    if proxy_socket is not None:
+        agent_cmd.extend(["-v", f"{proxy_socket.resolve()}:/run/gethere/ipc/llm.sock:rw"])
     agent_cmd.append(agent_image)
     _run(agent_cmd)
 
-    # 3. Lifecycle BOOTING -> READY -> RUNNING: wait for first playable Survival HUD frame!
+    # Lifecycle BOOTING -> READY -> RUNNING: wait for first playable Survival HUD frame!
     ready_info: dict[str, Any] = {"ready": True, "boot_s": 0.0}
     if on_ready:
         on_ready()
@@ -362,7 +333,6 @@ def start_run(
             "deadline_mono_ns": clk_state["deadline_mono_ns"],
             "deadline_utc_ns": clk_state["deadline_utc_ns"],
         },
-        "llm_proxy_pid": proxy_proc.pid if proxy_proc else None,
     }
     (run_dir / "run_meta.json").write_text(json.dumps(info, indent=2), encoding="utf-8")
     print(f"[orchestrator] STARTED dual-container run (phase=RUNNING): {json.dumps(info)}", flush=True)
@@ -380,16 +350,6 @@ def stop_run(run_id: str, base_dir: Path, stop_reason: int = STOP_MANUAL) -> Non
         clk.freeze_timeout(stop_reason, "orchestrator_stop")
         # 2. SETTLING: kill agent, then cleanly flush MC & dedicated server saves before final judge reconciliation
         clk.set_settling("stopping_agent_and_flushing_world")
-
-    meta_p = run_dir / "run_meta.json"
-    if meta_p.exists():
-        meta = json.loads(meta_p.read_text(encoding="utf-8"))
-        pid = meta.get("llm_proxy_pid")
-        if pid:
-            try:
-                os.kill(int(pid), 15)
-            except ProcessLookupError:
-                pass
 
     _run(["docker", "rm", "-f", f"gethere-agent-{run_id}"], check=False, capture=True)
     # SIGTERM to world container triggers graceful client + dedicated server save-all/stop + judge_d final reconcile
@@ -445,11 +405,7 @@ def main() -> None:
     ps.add_argument("--lp-threads", type=int, default=0)
     ps.add_argument("--no-wait-ready", action="store_true")
     ps.add_argument("--settle-s", type=float, default=0.0)
-    ps.add_argument("--upstream-url", default="")
-    ps.add_argument("--key-file", default="")
-    ps.add_argument("--ca-cert", default="")
-    ps.add_argument("--inject-ttft-ms", type=float, default=0.0)
-    ps.add_argument("--throttle-tps", type=float, default=0.0)
+    ps.add_argument("--proxy-socket", type=Path, help="Explicit research proxy socket")
 
     pe = sub.add_parser("stop")
     pe.add_argument("--run-id", required=True)
@@ -477,11 +433,7 @@ def main() -> None:
             lp_threads=args.lp_threads,
             wait_ready=not args.no_wait_ready,
             settle_s=args.settle_s,
-            upstream_url=args.upstream_url,
-            key_file=args.key_file,
-            ca_cert=args.ca_cert,
-            inject_ttft_ms=args.inject_ttft_ms,
-            throttle_tps=args.throttle_tps,
+            proxy_socket=args.proxy_socket,
         )
     else:
         stop_run(args.run_id, Path(args.base_dir))

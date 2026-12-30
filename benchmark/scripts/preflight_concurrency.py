@@ -1,77 +1,25 @@
 #!/usr/bin/env python3
-"""
-Host Preflight Benchmark & Concurrency Verifier for GetHere 1.0.
-Launches N isolated dual-container runs pinned to disjoint CPU slices,
-optionally spins up a local mock OpenAI SSE upstream to verify host llm_proxy_d
-(route whitelist, API key isolation, TTFT/TPS telemetry & GetHere 2.0 delay injection),
-executes scripts/run_pipeline_verify.py inside each untrusted agent container,
-reconciles zero-mod judge_d stats, and emits a structured preflight_report.json.
-"""
+"""Verify concurrent game, input, capture and recording health on the host."""
 
 from __future__ import annotations
 
 import argparse
 import concurrent.futures
 import json
-import secrets
 import os
+import secrets
 import subprocess
 import sys
-import tempfile
 import threading
 import time
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from contextlib import ExitStack
 from pathlib import Path
 from typing import Any
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(REPO_ROOT / "gethere"))
-from orchestrator import DEFAULT_BASE, start_run, stop_run  # noqa: E402
-from perf_d import grade_run  # noqa: E402
-
-MOCK_SECRET = secrets.token_hex(24)
-
-
-def start_mock_llm_upstream() -> tuple[ThreadingHTTPServer, int]:
-    class MockHandler(BaseHTTPRequestHandler):
-        protocol_version = "HTTP/1.1"
-
-        def log_message(self, fmt: str, *args: Any) -> None:
-            pass
-
-        def do_POST(self) -> None:
-            length = int(self.headers.get("Content-Length", "0"))
-            _ = self.rfile.read(length) if length > 0 else b""
-            auth = self.headers.get("Authorization", "")
-            auth_tag = "AUTH_OK" if auth == f"Bearer {MOCK_SECRET}" else "AUTH_FAIL"
-
-            self.send_response(200)
-            self.send_header("Content-Type", "text/event-stream")
-            self.send_header("Transfer-Encoding", "chunked")
-            self.end_headers()
-
-            tokens = [auth_tag, " ", "hello", " ", "from", " ", "gethere", " ", "proxy", "!"]
-            for i, tok in enumerate(tokens):
-                chunk_obj: dict[str, Any] = {
-                    "id": "chatcmpl-mock",
-                    "choices": [{"index": 0, "delta": {"content": tok}}],
-                }
-                if i == len(tokens) - 1:
-                    chunk_obj["usage"] = {"prompt_tokens": 12, "completion_tokens": len(tokens)}
-                line = f"data: {json.dumps(chunk_obj)}\n\n".encode("utf-8")
-                self.wfile.write(f"{len(line):x}\r\n".encode("ascii") + line + b"\r\n")
-                self.wfile.flush()
-                time.sleep(0.005)
-            done_line = b"data: [DONE]\n\n"
-            self.wfile.write(f"{len(done_line):x}\r\n".encode("ascii") + done_line + b"\r\n")
-            self.wfile.write(b"0\r\n\r\n")
-            self.wfile.flush()
-
-    srv = ThreadingHTTPServer(("127.0.0.1", 0), MockHandler)
-    port = srv.server_address[1]
-    t = threading.Thread(target=srv.serve_forever, daemon=True)
-    t.start()
-    return srv, port
+sys.path.insert(0, str(REPO_ROOT))
+from gethere.orchestrator import DEFAULT_BASE, start_run, stop_run  # noqa: E402
+from gethere.perf_d import grade_run  # noqa: E402
 
 
 def sample_host_metrics(stop_ev: threading.Event, out: dict[str, Any]) -> None:
@@ -110,75 +58,47 @@ def sample_host_metrics(stop_ev: threading.Event, out: dict[str, Any]) -> None:
     out["host_load1_peak"] = max(load_samples) if load_samples else None
 
 
-def run_one_slot(
-    slot_idx: int,
-    base_dir: Path,
-    mc_version: str,
-    seed_dir: Path,
-    world_cpus_override: str,
-    agent_cpus_override: str,
-    world_cores: int,
-    agent_cores: int,
-    core_offset: int,
-    shared_world_cpus: str,
-    shared_agent_cpus: str,
-    server_mode: str,
-    render_mode: str,
-    render_distance: int,
-    sim_distance: int,
-    max_fps: int,
-    lp_threads: int,
-    world_mem: str,
-    agent_mem: str,
-    upstream_url: str,
-    key_file: str,
-    inject_ttft_ms: float,
-    throttle_tps: float,
-    runtime: bool = False,
-) -> dict[str, Any]:
-    if world_cpus_override and agent_cpus_override:
-        w_cpus = world_cpus_override
-        a_cpus = agent_cpus_override
-    elif shared_world_cpus and shared_agent_cpus:
-        w_cpus = shared_world_cpus
-        a_cpus = shared_agent_cpus
+def run_one_slot(slot_idx: int, args: argparse.Namespace, pin: tuple[str, str] | None) -> dict:
+    if pin:
+        w_cpus, a_cpus = pin
+    elif args.shared_world_cpus and args.shared_agent_cpus:
+        w_cpus, a_cpus = args.shared_world_cpus, args.shared_agent_cpus
     else:
-        c0 = core_offset + slot_idx * (world_cores + agent_cores)
-        w_cpus = f"{c0}-{c0 + world_cores - 1}"
-        a_cpus = f"{c0 + world_cores}-{c0 + world_cores + agent_cores - 1}"
+        start = args.core_offset + slot_idx * (args.world_cores + args.agent_cores)
+        split = start + args.world_cores
+        w_cpus = f"{start}-{split - 1}"
+        a_cpus = f"{split}-{split + args.agent_cores - 1}"
     run_id = f"preflight_c{slot_idx}_{secrets.token_hex(5)}"
-    try:
+    with ExitStack() as cleanup:
+        proxy = None
+        if args.test_llm_proxy:
+            from research.mock_proxy import mock_proxy
+
+            run_dir = args.base_dir.resolve() / "runs" / run_id
+            proxy = cleanup.enter_context(mock_proxy(run_dir, args.inject_ttft_ms, args.throttle_tps))
+        cleanup.callback(stop_run, run_id, args.base_dir)
         info = start_run(
             run_id=run_id,
-            base_dir=base_dir,
-            mc_version=mc_version,
-            seed_dir=seed_dir,
+            base_dir=args.base_dir,
+            mc_version=args.mc_version,
+            seed_dir=args.seed_dir,
             world_cpus=w_cpus,
             agent_cpus=a_cpus,
-            world_mem=world_mem,
-            agent_mem=agent_mem,
+            world_mem=args.world_mem,
+            agent_mem=args.agent_mem,
             budget_s=600,
-            server_mode=server_mode,
-            render_mode=render_mode,
-            render_distance=render_distance,
-            sim_distance=sim_distance,
-            max_fps=max_fps,
-            lp_threads=lp_threads,
+            server_mode=args.server_mode,
+            render_mode=args.render_mode,
+            render_distance=args.render_distance,
+            sim_distance=args.sim_distance,
+            max_fps=args.max_fps,
+            lp_threads=args.lp_threads,
             settle_s=2.0,
-            upstream_url=upstream_url,
-            key_file=key_file,
-            inject_ttft_ms=inject_ttft_ms,
-            throttle_tps=throttle_tps,
-            world_image="gethere-world:runtime-v1" if runtime else "gethere-world:latest",
+            proxy_socket=proxy,
+            world_image="gethere-world:runtime-v1" if args.runtime else "gethere-world:latest",
         )
-    except BaseException:
-        stop_run(run_id, base_dir)
-        raise
-    rec = None
-    vstatus = {}
-    try:
-        if runtime:
-            sys.path.insert(0, str(REPO_ROOT))
+        vstatus = {}
+        if args.runtime:
             from gethere.recording import Recorder
 
             rec = Recorder(
@@ -187,6 +107,7 @@ def run_one_slot(
                 info["clock_start"]["start_mono_ns"],
             )
             rec.start()
+            cleanup.callback(lambda: vstatus.update(rec.stop()))
         verify_src = REPO_ROOT / "scripts" / "run_pipeline_verify.py"
         ws_dir = Path(info["run_dir"]) / "agent_workspace"
         verify_dst = ws_dir / "run_pipeline_verify.py"
@@ -197,7 +118,7 @@ def run_one_slot(
                 "docker",
                 "exec",
                 "-e",
-                "GETHERE_SETTLE_S=30.0" if runtime else "GETHERE_SETTLE_S=1.0",
+                "GETHERE_SETTLE_S=30.0" if args.runtime else "GETHERE_SETTLE_S=1.0",
                 info["agent_container"],
                 "/opt/venv/bin/python3",
                 "/workspace/run_pipeline_verify.py",
@@ -207,21 +128,15 @@ def run_one_slot(
             timeout=180,
         )
         time.sleep(2.5)
-    finally:
-        try:
-            if rec:
-                vstatus = rec.stop()
-        finally:
-            stop_run(run_id, base_dir)
 
     telem_dir = Path(info["telem_dir"])
     vrep = Path(info["run_dir"]) / "agent_workspace" / "verify_report.json"
-    graded = grade_run(telem_dir, vrep, render_mode=render_mode, verify_rc=cp.returncode)
+    graded = grade_run(telem_dir, vrep, render_mode=args.render_mode, verify_rc=cp.returncode)
     graded["run_id"] = run_id
     graded["world_cpus"] = w_cpus
     graded["agent_cpus"] = a_cpus
     graded["verify_rc"] = cp.returncode
-    if runtime:
+    if args.runtime:
         graded["recording"] = vstatus
         if not vstatus.get("ok") or not vstatus.get("frames") or not vstatus.get("segments"):
             graded["health_verdict"] = "INVALID"
@@ -266,24 +181,6 @@ def main() -> None:
     args.seed_dir = args.seed_dir or args.base_dir / "seeds/seed_42_easy"
     args.out = args.out or args.base_dir / "preflight_report.json"
 
-    mock_srv = None
-    upstream_url = ""
-    key_file = ""
-    tmp_key_path: Path | None = None
-    if args.test_llm_proxy:
-        mock_srv, port = start_mock_llm_upstream()
-        upstream_url = f"http://127.0.0.1:{port}"
-        tf = tempfile.NamedTemporaryFile("w", delete=False, prefix="gethere_mock_key_")
-        tf.write(MOCK_SECRET)
-        tf.close()
-        tmp_key_path = Path(tf.name)
-        key_file = str(tmp_key_path)
-
-    host_metrics: dict[str, Any] = {}
-    stop_mon = threading.Event()
-    mon_t = threading.Thread(target=sample_host_metrics, args=(stop_mon, host_metrics), daemon=True)
-    mon_t.start()
-
     slot_pin_pairs: list[tuple[str, str]] = []
     if args.slot_cpus:
         for item in args.slot_cpus.split(";"):
@@ -297,47 +194,22 @@ def main() -> None:
                 f"--slot-cpus provided {len(slot_pin_pairs)} pairs, need {args.concurrency}"
             )
 
+    host_metrics: dict[str, Any] = {}
+    stop_mon = threading.Event()
+    mon_t = threading.Thread(target=sample_host_metrics, args=(stop_mon, host_metrics), daemon=True)
+    mon_t.start()
+
     t0 = time.monotonic()
     try:
         with concurrent.futures.ThreadPoolExecutor(max_workers=args.concurrency) as ex:
             futs = [
-                ex.submit(
-                    run_one_slot,
-                    i,
-                    Path(args.base_dir),
-                    args.mc_version,
-                    Path(args.seed_dir),
-                    slot_pin_pairs[i][0] if slot_pin_pairs else "",
-                    slot_pin_pairs[i][1] if slot_pin_pairs else "",
-                    args.world_cores,
-                    args.agent_cores,
-                    args.core_offset,
-                    args.shared_world_cpus,
-                    args.shared_agent_cpus,
-                    args.server_mode,
-                    args.render_mode,
-                    args.render_distance,
-                    args.sim_distance,
-                    args.max_fps,
-                    args.lp_threads,
-                    args.world_mem,
-                    args.agent_mem,
-                    upstream_url,
-                    key_file,
-                    args.inject_ttft_ms if args.test_llm_proxy else 0.0,
-                    args.throttle_tps if args.test_llm_proxy else 0.0,
-                    args.runtime,
-                )
+                ex.submit(run_one_slot, i, args, slot_pin_pairs[i] if slot_pin_pairs else None)
                 for i in range(args.concurrency)
             ]
             results = [f.result() for f in futs]
     finally:
         stop_mon.set()
         mon_t.join(timeout=3.0)
-        if mock_srv:
-            mock_srv.shutdown()
-        if tmp_key_path and tmp_key_path.exists():
-            tmp_key_path.unlink()
 
     pinned = bool(slot_pin_pairs or (args.shared_world_cpus and args.shared_agent_cpus))
     out = {

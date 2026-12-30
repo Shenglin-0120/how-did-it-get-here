@@ -13,6 +13,7 @@ from unittest.mock import Mock, patch
 from gethere import __main__ as cli
 from gethere import match_clock as clock
 from gethere import runtime as rt
+from gethere import scheduler
 from gethere.evidence import Journal, atomic, digest, timeline
 from gethere.health import DEFAULTS, passive_issue
 from gethere.provenance import Workspace
@@ -169,6 +170,7 @@ class RuntimeTests(unittest.TestCase):
             calls=0,
             reached=False,
             late=None,
+            reason=None,
             timeout=False,
             rc=0,
             invalid=None,
@@ -213,12 +215,16 @@ class RuntimeTests(unittest.TestCase):
             with patch.object(rt, "mono_ns", return_value=200 if timeout else 150):
                 t.supervise()
             if late:
-                t.adapter.events.return_value = [{"kind": late, "host_mono_ns": 149}]
+                t.adapter.events.return_value = [{"kind": late, "host_mono_ns": 149, "reason": reason}]
             with patch.object(rt, "create_checkpoint", return_value=None):
                 return t.finish()
 
         review = finish()
         self.assertEqual(review["phase"], "REVIEW_REQUIRED")
+        self.assertEqual(
+            (review["status"], review["reason"], review["retryable"]),
+            ("INVALID", "zero_console_calls", False),
+        )
         self.assertTrue(review["review_needed"])
         self.assertEqual(review["review_reason"], "zero_console_calls")
         self.assertFalse(review["included"])
@@ -226,18 +232,26 @@ class RuntimeTests(unittest.TestCase):
         self.assertEqual(review["calls"], 0)
         failed = finish(calls=1)
         self.assertEqual(failed["phase"], "AGENT_FAILED")
+        self.assertEqual(
+            (failed["status"], failed["reason"], failed["retryable"]), ("AGENT_FAILED", None, False)
+        )
         self.assertTrue(failed["included"])
         self.assertFalse(failed["review_needed"])
         self.assertEqual(finish(reached=True)["phase"], "SUCCESS")
         self.assertEqual(finish(timeout=True)["phase"], "TIMEOUT")
         no_handshake = finish(timeout=True, ready=False)
         self.assertEqual(no_handshake["phase"], "INVALID_ENV")
+        self.assertEqual(no_handshake["reason"], "gethere_mcp_unavailable")
         self.assertFalse(no_handshake["included"])
         self.assertEqual(finish(ready=False)["phase"], "INVALID_ENV")
         self.assertEqual(finish(ready=False, late="service_error")["phase"], "INVALID_SERVICE")
         self.assertEqual(finish(rc=1)["phase"], "INVALID_ENV")
         aborted = finish(rc=1, child=1, calls=149)
         self.assertEqual(aborted["phase"], "INVALID_CLI")
+        self.assertEqual(
+            (aborted["status"], aborted["reason"], aborted["retryable"]),
+            ("INVALID", "max-tokens", True),
+        )
         self.assertEqual(aborted["cli_stop_reason"], "max-tokens")
         self.assertFalse(aborted["included"])
         self.assertEqual(finish(rc=1, child=1, ready=False)["phase"], "INVALID_ENV")
@@ -246,10 +260,17 @@ class RuntimeTests(unittest.TestCase):
         self.assertEqual(finish(rc=1, child=1, late="service_error")["phase"], "INVALID_SERVICE")
         self.assertEqual(finish(rc=1, child=1, late="adapter_error")["phase"], "INVALID_ENV")
         self.assertEqual(finish(rc=1, child=1, late="protocol_error")["phase"], "INVALID_PROTOCOL")
-        self.assertEqual(finish(invalid="container_exited")["phase"], "INVALID_ENV")
+        lost = finish(invalid="container_exited")
+        self.assertEqual((lost["phase"], lost["reason"]), ("INVALID_ENV", "container_exited"))
         self.assertEqual(finish(late="adapter_error")["phase"], "INVALID_ENV")
         self.assertEqual(finish(late="protocol_error")["phase"], "INVALID_PROTOCOL")
-        self.assertEqual(finish(late="service_error")["phase"], "INVALID_SERVICE")
+        for code, retry in (("http_401", False), ("http_502", True)):
+            error = finish(late="service_error", reason=code)
+            self.assertEqual(error["phase"], "INVALID_SERVICE")
+            self.assertEqual(
+                (error["status"], error["reason"], error["retryable"]), ("INVALID", code, retry)
+            )
+            self.assertFalse(error["included"])
 
     def test_service_and_protocol_before_deadline(self):
         for kind, ts, expected in [
@@ -430,7 +451,7 @@ class RuntimeTests(unittest.TestCase):
         checks = self.root / "preflight.json"
         atomic(checks, {"slots": [{}, {}]})
         with (
-            patch.object(cli, "Trial") as trial,
+            patch.object(scheduler, "Trial") as trial,
             patch.object(cli.shutil, "disk_usage", return_value=Mock(free=10**10)),
         ):
             result = cli.batch(
@@ -451,9 +472,8 @@ class RuntimeTests(unittest.TestCase):
         cancel = threading.Event()
         specs = rt.plan(agents=["dsh"])[:2]
         with (
-            patch.object(cli, "Trial") as factory,
+            patch.object(scheduler, "Trial") as factory,
             patch.object(cancel, "wait"),
-            patch.object(cli, "show"),
             patch.object(cli.shutil, "disk_usage", return_value=Mock(free=10**12)),
         ):
 
@@ -482,8 +502,7 @@ class RuntimeTests(unittest.TestCase):
         )
         other.run.return_value = dict(common, phase="SUCCESS", included=True)
         with (
-            patch.object(cli, "Trial", side_effect=[review, other]) as factory,
-            patch.object(cli, "show"),
+            patch.object(scheduler, "Trial", side_effect=[review, other]) as factory,
             patch.object(cli.shutil, "disk_usage", return_value=Mock(free=10**12)),
         ):
             summary = cli.batch(

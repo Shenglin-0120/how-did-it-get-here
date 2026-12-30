@@ -47,9 +47,6 @@ class TestAdapters(unittest.TestCase):
         for name, model in host.DEFAULT_MODELS.items():
             a = create_adapter(name, config={}, stage=self.root, logs=self.root)
             self.assertEqual(a.model, model)
-            a.restore(a.checkpoint())
-            with self.assertRaises(NotImplementedError):
-                a.restore({"mode": "full"})
             with self.assertRaises(NotImplementedError):
                 create_adapter(name, config={"resume_mode": "full"}, stage=self.root, logs=self.root)
 
@@ -482,6 +479,10 @@ class TestAdapters(unittest.TestCase):
             ({"type": "turn.failed", "error": {"message": mcp}}, "adapter_error", mcp_error),
             ({"type": "error", "message": mcp}, "adapter_error", mcp_error),
             (item("401 Unauthorized"), "service_error", "authentication"),
+            (item("HTTP 403"), "service_error", "authentication"),
+            (item("HTTP 400: invalid request"), "service_error", "configuration"),
+            (item("status code: 404"), "service_error", "configuration"),
+            (item("HTTP 422"), "service_error", "configuration"),
             (item("HTTP 429"), "service_error", "rate_limit"),
             (item("stream disconnected"), "service_error", "transport"),
             (item("unrecognized issue"), "cli_error", "codex_item_error"),
@@ -559,6 +560,37 @@ class TestAdapters(unittest.TestCase):
             with self.subTest(url=url), self.assertRaises(ValueError):
                 credentials(url)
 
+    def test_dsh_startup_failure_releases_gateway(self):
+        server = Mock(server_port=1234, ticket="local")
+        with (
+            patch.object(client.Path, "home", return_value=self.root),
+            patch.object(client.os, "umask"),
+            patch.object(sys, "path", sys.path.copy()),
+            patch.dict(sys.modules, {"route": route}),
+            patch.object(route, "open_route", return_value=server),
+            patch.dict(client.os.environ, {"GETHERE_DSH_LIMITS": "invalid"}),
+            patch.object(client.sp, "Popen") as popen,
+            self.assertRaises(ValueError),
+        ):
+            client.main("dsh", "fixture", client.now() + 10**10, 10, "sample")
+        popen.assert_not_called()
+        server.done.set.assert_called_once()
+        server.shutdown.assert_called_once()
+        server.server_close.assert_called_once()
+
+    def test_dsh_local_broken_pipe_is_not_an_upstream_error(self):
+        gate = route.Gate.__new__(route.Gate)
+        gate.server = Mock(deadline=route.now() + 10**10, done=threading.Event())
+        gate.wfile = Mock()
+        gate.wfile.write.side_effect = BrokenPipeError("secret")
+        self.assertFalse(gate.forward(b"secret"))
+        gate.server.emit.assert_called_once_with(
+            "adapter_error", reason="cli_disconnected", source="route"
+        )
+        gate.server.done.set()
+        self.assertFalse(gate.forward(b"secret"))
+        gate.server.emit.assert_called_once()
+
     def test_dsh_gateway_local_fake_provider(self):
         events = []
 
@@ -592,11 +624,12 @@ class TestAdapters(unittest.TestCase):
                 quota,
                 bad_gateway,
                 TimeoutError(),
+                ConnectionResetError("secret"),
             ]
             server = route.open_route(route.now() + 10800 * 10**9, "model", event)
             with server:
                 try:
-                    for idx, status in enumerate((200, 200, 200, 429, 502, 502)):
+                    for idx, status in enumerate((200, 200, 200, 429, 502, 502, 502)):
                         c = http.client.HTTPConnection("127.0.0.1", server.server_port, timeout=3)
                         req = {
                             "model": "model",
@@ -638,7 +671,7 @@ class TestAdapters(unittest.TestCase):
         self.assertEqual(responses[0]["usage"]["output_tokens"], 8192)
         self.assertEqual(
             [x["reason"] for x in events if x["kind"] == "service_error"],
-            ["stream_incomplete", "http_429", "http_502", "TimeoutError"],
+            ["stream_incomplete", "http_429", "http_502", "TimeoutError", "ConnectionResetError"],
         )
 
     def test_smoke_reuses_counter_and_ignores_instructions(self):

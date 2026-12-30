@@ -15,7 +15,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from ..evidence import digest
-from . import FreshOnly, mcp_stdio
+from . import mcp_stdio
 
 DEFAULT_MODELS = {
     "codex": "gpt-6.3-astra",
@@ -45,6 +45,7 @@ EVENTS = {
     "turn",
     "tool",
     "usage",
+    "usage_summary",
     "protocol_error",
     "cli_error",
 }
@@ -310,7 +311,7 @@ def _probe_codex(stage, image, container):
     raise RuntimeError("GetHere MCP discovery failed")
 
 
-class CLIAdapter(FreshOnly):
+class CLIAdapter:
     def __init__(self, name, *, config, stage, logs):
         self.name, self.config = name, config
         self.stage = stage.resolve()

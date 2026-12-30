@@ -9,6 +9,8 @@ Python 3.11 on macOS or Linux is sufficient for planning. No game, credentials, 
 ```sh
 python3 -B -m gethere plan --config configs/primary_v1.json
 python3 -B -m gethere batch --config configs/primary_v1.json --jobs 3
+python3 -B -m gethere batch --config configs/primary_v1.json --workers dsh dsh dsh dsh dsh
+python3 -B -m gethere batch --config configs/primary_v1.json --workers codex codex codex dsh dsh
 python3 -B -m gethere batch --config configs/acceptance_s01_iron.json --jobs 3
 python3 -B -m unittest discover -s tests
 ```
@@ -19,7 +21,7 @@ python3 -B -m unittest discover -s tests
 | [`acceptance_s01_iron.json`](configs/acceptance_s01_iron.json) | Unscored 15-minute check on S01 for each selected adapter. S01 has also been used for engineering tests. |
 | [`candidate.json`](configs/candidate.json) | Default unscored example with a shared queue. |
 
-`plan --out FILE` exports the expanded matrix to a new file. Only batch manifests marked `group=primary` and `status=frozen` produce scored trials. The raw manifest bytes determine `primary_sha256`. Record the selected models, CLI versions and host settings alongside this identifier. The manifest identifies adapters by name and does not pin their executables.
+`plan --out FILE` exports the selected trials. The recording estimate assumes one full budget per trial, excluding retries and other artifacts. Only frozen primary manifests produce scored trials. Their exact bytes determine `primary_sha256`. Record the slot assignment, models, CLI versions and host settings alongside this identifier.
 
 `run`, `batch` and `resume` preview unless you add `--execute`. **`smoke` and `preflight` launch real game processes immediately.** The offline test suite uses synthetic fixtures. Linux enables the inotify test. FFmpeg with libx264 and libopus enables the recording test.
 
@@ -80,7 +82,8 @@ sudo python3 -B -m gethere --base "$DATA" --settings "$SETTINGS" \
   run --agent codex --seed 1234 --target minecraft:story/smelt_iron --budget 3h --execute
 ```
 
-- Choose either `--seed` (signed 64-bit decimal, including zero and negatives) or `--world` (a frozen ID). The local route needs only the configured adapter and game cache. Skip the full-study `check` command for this route.
+- Choose `--seed` (signed 64-bit decimal, including zero and negatives) or `--world` (a frozen ID). Local seeds need only the adapter and game cache. Skip the full-study `check` for this route.
+- For several local worlds, replace `--seed 1234` with `--seeds seeds.json --parallel 3`. Supply a nonempty JSON array of distinct seeds such as `[0, -42, 1234]`. This unscored Docker queue starts at slot 1 and runs each seed once without automatic retries.
 - Before the trial clock starts, the runner tests performance on DEV42 and prepares the requested survival world. It uses Easy difficulty, respawn radius 0, and a fresh player. The agent receives the same one-sentence advancement prompt on both routes.
 - Console commands can use the remaining trial time. The agent can request a shorter `timeout_s`. A stalled command can consume the rest of the trial. The console returns the first 24,000 bytes of combined output and drains the rest while the command runs.
 - The host caches the unplayed save under `$DATA/seeds/custom/<seed>/`. Even `--seed 42` is separate from DEV42. The runner verifies the template before reuse and plays on a copy. If the cached files change, move the affected directory aside before regenerating it.
@@ -115,15 +118,18 @@ python3 -B -m gethere --base "$DATA" --settings "$SETTINGS" \
 ### Scheduling and outcomes
 
 - The clock starts at playable release. CLI startup, inference, code execution, recovery and deaths consume the same wall budget. The runner sends one advancement title in a fixed sentence. Each CLI retains its own system behavior and device instructions.
-- The primary batch assigns one slot per adapter. A finished trial frees its slot immediately. `--start-before` takes an ISO 8601 timestamp with UTC offset and limits new dispatches, including retries. Active trials keep their original deadline.
-- To continue a settled primary batch, use the same manifest and slot order with `--continue-batch BATCH_DIRECTORY_NAME`. Inspect the preview before execution. The runner carries forward attempt counts and skips all scored outcomes, including valid failures. Use the latest closed batch as the parent.
+- The primary batch normally assigns one slot per adapter. `--workers` on `plan` or `batch` selects the named adapters and assigns one slot per argument, up to five. Repeated names share a queue in manifest order. Five dsh slots still cover 60 distinct trials. Three Codex and two dsh slots cover 120. A free slot immediately takes the next trial for its adapter.
+- `--start-before` takes an ISO 8601 timestamp with UTC offset and limits new starts, including retries. Active trials keep their deadlines.
+- Use `--continue-batch BATCH_DIRECTORY_NAME` with the latest closed primary batch, keeping the manifest, slot order and retry limit. Scored trials stay closed. Every start increments the attempt number. Only retryable failures consume that trial's retry allowance. A cancellation can be rescheduled even with zero retries. Older plans without separate error counts retain their previously consumed attempts.
 - Inspect `summary.json` for `halted`, `suspended`, `reviews` and unstarted work. Preserve `plan.json` and `attempts.jsonl` with each batch.
 
-| Outcome | Treatment |
+The final `status` is `SUCCESS`, `TIMEOUT`, `AGENT_FAILED`, `INVALID` or `CANCELLED`. Use `phase` for the detailed verdict, `reason` for the diagnostic and `retryable` for the automatic retry policy.
+
+| Phase | Treatment |
 | --- | --- |
 | `SUCCESS` | The save confirms the target within budget. |
 | `TIMEOUT` / `AGENT_FAILED` | Counted failures in a primary trial. The latter indicates an early normal exit after console use. |
-| `INVALID_SERVICE` / `INVALID_CLI` | Excluded attempts. Batch mode allows up to two retries from the original world. Repeated failures can suspend the affected queue. |
+| `INVALID_SERVICE` / `INVALID_CLI` | Excluded. Explicit authentication or configuration failures suspend that adapter immediately. Transient failures allow up to two retries from the original world. Three consecutive retryable failures suspend the adapter. |
 | `REVIEW_REQUIRED` | Early normal exit with zero console calls and no confirmed failure. Review the attempt before proceeding. |
 | `INVALID_ENV` / `INVALID_PROTOCOL` / `CANCELLED` | Excluded. Inspect the batch and host logs before rescheduling. |
 
@@ -159,11 +165,13 @@ Check `recording_complete` and `analysis_eligible` before comparing traces. File
 
 The `usage` command recomputes totals from the recorded adapter stream. `reconciled` means samples agree with the final summary. `observed` means samples are available without a final cross-check. `summary_only`, `partial`, `missing` and `mismatch` flag other coverage conditions. Hidden retries and unfinished requests can escape observation even with zero known gaps. Check coverage separately from trace eligibility.
 
+See [optional research tools](research/README.md) for human timing data and controlled proxy delays.
+
 ### Extend a trial
 
 ```sh
 sudo python3 -B -m gethere --base "$DATA" --settings "$SETTINGS" \
-  resume --from "$RUN" --mode fresh --additional-budget 2h
+  resume --from "$RUN" --additional-budget 2h
 ```
 
 This previews a continuation. A valid settled checkpoint restores the world, player, client options and workspace into a fresh session with the same model and adapter. A three-hour timeout extended by two hours has a five-hour cumulative limit. The parent score stays unchanged. The runtime does not preserve native CLI memory, temporary files, or arbitrary mid-run crash state.

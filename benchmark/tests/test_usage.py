@@ -46,11 +46,16 @@ class TokenTests(unittest.TestCase):
                 self.assertEqual(tokens["cached_input_tokens"], 80)
                 self.assertEqual(tokens["reasoning_output_tokens"], 7)
 
-    def test_codex_interrupted_turn_is_observable_and_replayable(self):
+    def test_interrupted_turn_is_observable_and_replayable(self):
+        for agent in ("codex", "custom_plugin"):
+            with self.subTest(agent=agent):
+                self.check_replay(agent)
+
+    def check_replay(self, agent):
         with tempfile.TemporaryDirectory() as tmp:
             t = Trial(
                 Path(tmp),
-                agent="codex",
+                agent=agent,
                 world_id="S01",
                 target="minecraft:story/smelt_iron",
                 budget_s=60,
@@ -98,6 +103,23 @@ class TokenTests(unittest.TestCase):
             pre.assert_not_called()
             self.assertEqual(json.loads(buf.getvalue())["tokens"], live)
             self.assertEqual(digest(log), original)
+
+    def test_plugin_uses_public_counters_without_double_counting(self):
+        m = TokenMeter("custom_plugin")
+        raw = {"input_tokens": 100, "cached_input_tokens": 90, "output_tokens": 7}
+        event = {"request_id": 1, "usage": raw}
+        m.observe("request", {"request_id": 1})
+        m.observe("request", {"request_id": 2})
+        self.assertEqual(m.observe("usage", event)["total_tokens"], 107)
+        self.assertIsNone(m.observe("usage", event))
+        self.assertEqual(m.summary()["known_gaps"], 1)
+        self.assertEqual(m.summary()["coverage"], "partial")
+        m.observe("usage", dict(event, request_id=2))
+        m.observe("usage_summary", {"usage": {"input_tokens": 200, "output_tokens": 14}})
+        self.assertEqual(m.summary()["coverage"], "reconciled")
+        self.assertEqual(m.summary()["total_tokens"], 214)
+        m.observe("usage", dict(event, usage=dict(raw, output_tokens=8)))
+        self.assertEqual(m.summary()["coverage"], "mismatch")
 
     def test_no_double_count_or_silent_conflicts(self):
         for a in ("agy", "codex"):

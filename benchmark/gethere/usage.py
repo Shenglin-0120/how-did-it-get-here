@@ -2,6 +2,8 @@
 
 import json
 
+from .adapters.usage import normalize as normalize
+from .adapters.usage import usage_events
 
 FIELDS = (
     "input_tokens",
@@ -11,41 +13,6 @@ FIELDS = (
     "cache_write_input_tokens",
     "reasoning_output_tokens",
 )
-
-
-def _count(raw, *names):
-    for name in names:
-        if name in raw:
-            value = raw[name]
-            return value if type(value) is int and value >= 0 else None
-    return None
-
-
-def normalize(agent, raw):
-    """Count input including reported cache reads/writes, plus output including reasoning."""
-    if not isinstance(raw, dict):
-        return None
-    inputs = _count(raw, "input_tokens", "inputTokens")
-    outputs = _count(raw, "output_tokens", "outputTokens")
-    if inputs is None or outputs is None:
-        return None
-    cached = _count(
-        raw, "cached_input_tokens", "cache_read_input_tokens", "cache_read_tokens", "cacheReadTokens"
-    )
-    written = _count(raw, "cache_write_input_tokens", "cache_creation_input_tokens")
-    reasoning = _count(raw, "reasoning_output_tokens", "thinking_tokens")
-    # Codex includes cache hits in input. The deployed agy and DSH Messages
-    # clients report cache reads separately from their regular input counters.
-    if agent in ("agy", "dsh"):
-        inputs += (cached or 0) + (written or 0)
-    return {
-        "input_tokens": inputs,
-        "output_tokens": outputs,
-        "total_tokens": inputs + outputs,
-        "cached_input_tokens": cached,
-        "cache_write_input_tokens": written,
-        "reasoning_output_tokens": reasoning,
-    }
 
 
 class TokenMeter:
@@ -61,42 +28,23 @@ class TokenMeter:
         self.incomplete = False
 
     def observe(self, kind, data):
-        state = data.get("state")
-        index = _count(data, "request_id")
-        if self.agent == "dsh":
-            if kind in ("request", "response") and index is not None:
-                self.expected.add(index)
-            if kind != "response" or data.get("complete") is not True:
-                return None
-        elif self.agent == "agy":
-            if kind == "response" and data.get("source") == "generation_log":
-                self.responses += 1
-            if kind != "turn" or state not in ("step_update", "result") or not data.get("usage"):
-                return None
-            index = _count(data, "step_index", "index")
-        elif self.agent == "codex":
-            if kind != "usage" and not (kind == "turn" and state == "end"):
-                return None
-        else:
-            return None
-
-        values = normalize(self.agent, data.get("usage"))
-        if values is None:
-            self.incomplete = True
-            return None
-        if kind == "turn" and state in ("end", "result"):
-            if self.final is not None and values != self.final:
-                self.conflict = True
-            self.final = values
-            return None
-        if index is None:
-            self.incomplete = True
-            return None
-        if index in self.samples:
-            self.conflict |= values != self.samples[index]
-            return None
-        self.samples[index] = values
-        return {"index": index, **values}
+        for event, index, values in usage_events(self.agent, kind, data):
+            if event == "request":
+                if index is None:
+                    self.responses += 1
+                else:
+                    self.expected.add(index)
+            elif values is None or (event == "usage" and index is None):
+                self.incomplete = True
+            elif event == "usage_summary":
+                self.conflict |= self.final is not None and values != self.final
+                self.final = values
+            elif index in self.samples:
+                self.conflict |= values != self.samples[index]
+            else:
+                self.samples[index] = values
+                return {"index": index, **values}
+        return None
 
     def summary(self):
         n = len(self.samples)

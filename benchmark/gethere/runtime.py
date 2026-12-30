@@ -30,6 +30,7 @@ from .match_clock import (
     mono_ns,
 )
 from .orchestrator import start_run, stop_run
+from .outcomes import INTERRUPTIONS, SCORED, outcome, verdict
 from .provenance import Workspace, sandbox_scope
 from .recording import DEFAULT_RECORDING, RECORDING_BYTES_PER_SECOND, Recorder
 from .seed_manager import MARKER, local_template, parse_seed
@@ -59,12 +60,16 @@ def read(path):
     return json.loads(Path(path).read_bytes())
 
 
+def recording_space(seconds, jobs=1):
+    return DEFAULTS["reserve_bytes"] + jobs * seconds * RECORDING_BYTES_PER_SECOND
+
+
 def target_prompt(target):
     node = read(GRAPH)["nodes"][target]
     return f"Complete the Minecraft advancement “{node['title_en']}”."
 
 
-def plan(config=CANDIDATES, agents=("codex", "dsh", "agy"), *, raw=None):
+def plan(config=CANDIDATES, agents=adapters.DEFAULT_AGENTS, *, raw=None):
     if raw is None:
         raw = Path(config).read_bytes()
     spec = json.loads(raw)
@@ -239,7 +244,7 @@ def environment(base, name, config, slot, budget, preflight_path, cpu_pair):
     elif name != "smoke":
         raise ValueError("Missing active preflight")
     free = shutil.disk_usage(base).free
-    if free < DEFAULTS["reserve_bytes"] + budget * RECORDING_BYTES_PER_SECOND:
+    if free < recording_space(budget):
         raise OSError("Insufficient space for one recording and reserve")
     load = gpu()
     if not load or not all(shutil.which(x) for x in ("ffmpeg", "ffprobe")):
@@ -261,20 +266,6 @@ def environment(base, name, config, slot, budget, preflight_path, cpu_pair):
         preflight_sha256=digest(preflight_path) if preflight_path else None,
         code={str(p.relative_to(ROOT)): digest(p) for p in (ROOT / "gethere").rglob("*.py")},
     )
-
-
-def verdict(trigger, report):
-    if trigger.startswith("INVALID_") or trigger == "CANCELLED":
-        return trigger
-    if not report.get("finalized"):
-        return "INVALID_ENV"
-    if not report.get("integrity_ok"):
-        return "INVALID_PROTOCOL"
-    if report.get("verified_target_reached"):
-        return "SUCCESS"
-    if trigger == "TARGET":
-        return "INVALID_ENV"
-    return trigger
 
 
 def custom_seed(wid):
@@ -325,8 +316,8 @@ def resume_spec(checkpoint, additional_s, mode="fresh", agent=None):
             raise ValueError("Checkpoint differs from the final parent record")
     manifest = verify_checkpoint(cp, expected_sha256=fingerprint)
     meta = manifest["metadata"]
-    if mode not in manifest["resume_modes"]:
-        raise ValueError("No native CLI state. Only explicit fresh continuation is supported")
+    if mode != "fresh" or mode not in manifest["resume_modes"]:
+        raise ValueError("Only fresh continuation is supported")
     if meta.get("target") in manifest["baseline"]["completed_ids"]:
         raise ValueError("Target already reached in parent")
     if meta.get("outcome", "").startswith("INVALID") or meta.get("outcome") in (
@@ -426,7 +417,7 @@ class Trial:
         self.end_ns = None
         self.failures = []
         self.smoke_value = None
-        self.interrupt_reason = None
+        self.interrupt_reason = self.interrupt_detail = None
         self.child_rc = None
         self.tokens = TokenMeter(agent)
 
@@ -478,7 +469,6 @@ class Trial:
         if self.cp:
             if m["agent"] != self.agent or m["model"] != self.adapter.model:
                 raise ValueError("Adapter or model change on continuation")
-            self.adapter.restore({"mode": "fresh", "native_session": False})
         self.status.update(model=self.adapter.model, offset_ms=self.offset)
         atomic(
             self.logs / "protocol.json",
@@ -575,8 +565,9 @@ class Trial:
                 self.child_rc = event.get("rc")
             if kind == "turn" and event.get("state") == "final" and event.get("stop_reason"):
                 self.status["cli_stop_reason"] = event["stop_reason"]
-            if kind in STATUS_ERRORS and in_budget:
-                self.interrupt_reason = self.interrupt_reason or STATUS_ERRORS[kind]
+            if kind in STATUS_ERRORS and in_budget and not self.interrupt_reason:
+                self.interrupt_reason = STATUS_ERRORS[kind]
+                self.interrupt_detail = event.get("reason")
 
     def supervise(self):
         last = 0
@@ -699,43 +690,34 @@ class Trial:
         )
         result = verdict(self.interrupt_reason or self.trigger, report)
         if result in ("INVALID_CLI", "INVALID_SERVICE"):
-            if not report.get("finalized"):
-                result = "INVALID_ENV"
-            elif not report.get("integrity_ok"):
-                result = "INVALID_PROTOCOL"
-        if result in ("SUCCESS", "TIMEOUT", "AGENT_FAILED", "INVALID_CLI", "INVALID_SERVICE") and (
+            reason = (
+                self.status.get("cli_stop_reason") if result == "INVALID_CLI" else self.interrupt_detail
+            )
+        else:
+            reason = self.interrupt_detail if result == self.interrupt_reason else None
+        if result in SCORED | INTERRUPTIONS and (
             not self.mon or self.mon.invalid or not self.status.get("health")
         ):
             result = "INVALID_ENV"
+        if result == "INVALID_ENV" and self.mon and self.mon.invalid:
+            reason = self.mon.invalid
         if self.agent == "smoke" and self.smoke_value is None:
             result = "INVALID_ENV"
-        # The deadline may precede a CLI's handshake timeout. No discovery and
-        # no bridge traffic is an unverified environment, even at the cutoff.
-        if (
-            result in ("TIMEOUT", "AGENT_FAILED")
-            and getattr(self.adapter, "tools_ready", None) is False
-            and not (self.bridge and self.bridge.calls)
-        ):
-            result = "INVALID_ENV"
-            self.status["reason"] = "gethere_mcp_unavailable"
         # Only the closed bridge counts. Adapter events describe intent, not execution.
-        if result == "AGENT_FAILED" and self.agent != "smoke":
-            if self.bridge is None:
-                result = "INVALID_ENV"
-            elif self.bridge.calls == 0:
-                result = "REVIEW_REQUIRED"
+        if result in ("TIMEOUT", "AGENT_FAILED") and not (self.bridge and self.bridge.calls):
+            if getattr(self.adapter, "tools_ready", None) is False:
+                result, reason = "INVALID_ENV", "gethere_mcp_unavailable"
+            elif result == "AGENT_FAILED" and self.agent != "smoke":
+                result = "REVIEW_REQUIRED" if self.bridge else "INVALID_ENV"
         self.status.update(
-            phase=result,
-            review_needed=result == "REVIEW_REQUIRED",
-            review_reason="zero_console_calls" if result == "REVIEW_REQUIRED" else None,
+            **outcome(result, reason),
             wall_ms=report.get("wall_ms", 0),
             elapsed_ms=self.offset + report.get("wall_ms", 0),
             stop_trigger=self.trigger,
             verified=report.get("verified_target_reached", False),
             failures=self.failures,
             smoke_value=self.smoke_value,
-            included=self.status["group"] == "primary"
-            and result in ("SUCCESS", "TIMEOUT", "AGENT_FAILED"),
+            included=self.status["group"] == "primary" and result in SCORED,
         )
         if self.j:
             self.j.emit("trial_end", ns=self.end_ns, outcome=result)

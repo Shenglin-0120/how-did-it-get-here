@@ -9,6 +9,7 @@ from pathlib import Path
 from unittest.mock import Mock, patch
 
 from gethere import __main__ as cli
+from gethere import scheduler
 from gethere.evidence import atomic
 
 
@@ -27,9 +28,11 @@ class BatchTests(unittest.TestCase):
         self.stop = cli.cutoff("2026-12-30T08:00:00+08:00")
         self.cancel = threading.Event()
 
-    def simulate(self, run, agents=3, continuation=None):
+    def simulate(self, run, agents=3, continuation=None, workers=None, retries=2):
+        workers = workers or self.agents[:agents]
+        agents = len(workers)
         atomic(self.checks, {"slots": [{}] * agents})
-        tasks = [s for s in self.specs if s["agent"] in self.agents[:agents]]
+        tasks = [s for s in self.specs if s["agent"] in workers]
 
         def make(base, **kw):
             def finish():
@@ -43,11 +46,10 @@ class BatchTests(unittest.TestCase):
             return Mock(id=f"{kw['trial_id']}-{kw['attempt']}", run=finish)
 
         with (
-            patch.object(cli, "Trial", side_effect=make),
-            patch.object(cli, "show"),
+            patch.object(scheduler, "Trial", side_effect=make),
             patch.object(cli.shutil, "disk_usage", return_value=Mock(free=10**12)),
             patch.object(self.cancel, "wait"),
-            patch.object(cli, "time", Mock(time=lambda: self.now)),
+            patch.object(scheduler, "time", Mock(time=lambda: self.now)),
         ):
             self.now = self.stop.timestamp() - 1
             summary = cli.batch(
@@ -56,9 +58,10 @@ class BatchTests(unittest.TestCase):
                 self.checks,
                 self.cancel,
                 {},
-                2,
+                retries,
                 cpu_pairs=[(str(i), str(i + agents)) for i in range(agents)],
                 schedule="per_agent",
+                workers=workers,
                 start_before=self.stop,
                 continuation=continuation,
             )
@@ -66,6 +69,152 @@ class BatchTests(unittest.TestCase):
         self.assertEqual(cli.read(path / "summary.json"), summary)
         events = [json.loads(s) for s in (path / "attempts.jsonl").read_text().splitlines()]
         return summary, events
+
+    def test_five_slots_share_each_agent_queue_without_repeating_tasks(self):
+        for workers in (["dsh"] * 5, ["codex"] * 3 + ["dsh"] * 2):
+            barrier = threading.Barrier(5)
+            first = [True] * 5
+
+            def run(t):
+                slot = t["slot"]
+                self.assertEqual(t["agent"], workers[slot])
+                if first[slot]:
+                    first[slot] = False
+                    barrier.wait(4)
+                return "SUCCESS"
+
+            summary, rows = self.simulate(run, workers=workers)
+            starts = [r for r in rows if r["phase"] == "PREPARE"]
+            expected = [
+                (s["agent"], s["target"], s["world_id"]) for s in self.specs if s["agent"] in workers
+            ]
+            self.assertCountEqual([(r["agent"], r["target"], r["world_id"]) for r in starts], expected)
+            self.assertEqual(len(set(r["trial_id"] for r in starts)), len(expected))
+            self.assertEqual(summary["outcomes"], {"SUCCESS": len(expected)})
+            self.assertFalse(any(first))
+
+    def test_non_transient_errors_suspend_one_agent_without_replaying(self):
+        for code in ("http_400", "http_401", "authentication", "configuration", "http_422"):
+
+            def run(t):
+                if t["agent"] == "codex":
+                    return "SUCCESS"
+                return dict(
+                    phase="INVALID_SERVICE",
+                    reason=code,
+                    included=False,
+                    failures=[],
+                    recording={"ok": True},
+                )
+
+            summary, rows = self.simulate(run, agents=2)
+            self.assertEqual(summary["suspended"], ["dsh"])
+            self.assertEqual(summary["outcomes"], {"INVALID_SERVICE": 1, "SUCCESS": 60})
+            self.assertFalse(next(r for r in rows if r["phase"] == "INVALID_SERVICE")["retryable"])
+
+    def test_transient_error_retries_the_same_task(self):
+        for reason in ("http_429", "http_502", "stream_incomplete"):
+
+            def run(t):
+                if t["attempt"] == 1:
+                    return dict(
+                        phase="INVALID_SERVICE",
+                        reason=reason,
+                        included=False,
+                        failures=[],
+                        recording={"ok": True},
+                    )
+                return "SUCCESS"
+
+            summary, rows = self.simulate(run, agents=1)
+            self.assertEqual(summary["outcomes"], {"INVALID_SERVICE": 60, "SUCCESS": 60})
+            self.assertEqual(rows[0]["trial_id"], rows[2]["trial_id"])
+            self.assertTrue(rows[1]["retryable"])
+
+    def test_cancelled_resumes_with_zero_retries_and_exhaustion_is_per_trial(self):
+        parent = self.root / "batch_0123456789abcd"
+        parent.mkdir()
+        tasks = [dict(s, trial_id=str(i)) for i, s in enumerate(self.specs) if s["agent"] == "dsh"]
+        atomic(parent / "plan.json", dict(trials=tasks, retries=0, slot_agents=["dsh"]))
+        atomic(parent / "summary.json", dict(batch=parent.name, review_needed=False))
+        with (parent / "attempts.jsonl").open("w") as f:
+            for i, phase in enumerate(("INVALID_SERVICE", "CANCELLED", "INVALID_ENV")):
+                run = self.root / "runs" / f"ev_{i:014x}"
+                (run / "driver").mkdir(parents=True)
+                task = dict(tasks[i], attempt=1, attempt_id=run.name)
+                end = dict(task, phase=phase, included=False)
+                atomic(run / "status.json", dict(end, group="primary"))
+                atomic(
+                    run / "driver/evidence.json",
+                    {"sha256": {"status.json": cli.digest(run / "status.json")}},
+                )
+                print(json.dumps(dict(task, phase="PREPARE")), file=f)
+                print(json.dumps(end), file=f)
+        summary, rows = self.simulate(
+            lambda _: "SUCCESS", workers=["dsh"], continuation=parent.name, retries=0
+        )
+        self.assertEqual(summary["suspended"], [])
+        plan = cli.read(self.root / summary["batch"] / "plan.json")
+        self.assertEqual(plan["exhausted_trials"], [tasks[0]["trial_id"]])
+        self.assertEqual(plan["trials"], tasks[1:])
+        self.assertEqual(summary["outcomes"], {"SUCCESS": 59})
+        self.assertEqual([r["attempt"] for r in rows if r["phase"] == "PREPARE"][:3], [2, 2, 1])
+
+    def test_worker_preview_filters_the_manifest_without_multiplying_scores(self):
+        args = ["batch", "--config", str(self.config), "--workers"]
+        with patch.object(cli, "show") as show, patch.object(cli, "preflight") as pre:
+            cli.main(args + ["dsh"] * 5)
+            preview = show.call_args.args[0]
+            self.assertEqual((preview["count"], preview["jobs"]), (60, 5))
+            self.assertEqual(preview["slot_agents"], ["dsh"] * 5)
+            for workers in (["dsh"] * 6, ["bad"], ["dsh", "--jobs", "2"]):
+                with self.assertRaises(ValueError):
+                    cli.main(args + workers)
+            pre.assert_not_called()
+
+    def test_exhausted_continuation_never_starts_preflight(self):
+        name = "batch_123456789abcde"
+        parent = self.root / name
+        parent.mkdir()
+        task = dict(self.specs[0], trial_id="a")
+        atomic(
+            parent / "plan.json",
+            dict(
+                trials=[task],
+                slot_agents=self.agents,
+                retries=0,
+                attempts_before={"a": 1},
+                errors_before={"a": 1},
+            ),
+        )
+        atomic(parent / "summary.json", dict(batch=name, review_needed=False))
+        (parent / "attempts.jsonl").touch()
+        args = [
+            "--base",
+            str(self.root),
+            "batch",
+            "--config",
+            str(self.config),
+            "--jobs",
+            "3",
+            "--retries",
+            "0",
+            "--continue-batch",
+            name,
+        ]
+        with (
+            patch.object(cli, "show") as show,
+            patch.object(cli, "slots_locked"),
+            patch.object(cli.os, "geteuid", return_value=0),
+            patch.object(cli.signal, "signal"),
+            patch.object(cli, "preflight", side_effect=AssertionError("unexpected preflight")),
+            patch.object(cli, "validate_templates", side_effect=AssertionError("unexpected template")),
+        ):
+            cli.main(args)
+            self.assertEqual(show.call_args.args[0]["count"], 0)
+            cli.main([*args, "--execute"])
+            self.assertEqual(show.call_args.args[0]["reason"], "retry_budget")
+            self.assertEqual(show.call_args.args[0]["started"], 0)
 
     def test_fast_agent_advances_without_waiting_for_other_lanes(self):
         started = threading.Barrier(3)
@@ -156,7 +305,7 @@ class BatchTests(unittest.TestCase):
         summary, events = self.simulate(simulate_result, continuation=parent.name)
         starts = [e for e in events if e["phase"] == "PREPARE"]
         self.assertFalse(any(e["trial_id"] in ("0", "2") for e in starts))
-        self.assertEqual([e["attempt"] for e in starts if e["trial_id"] == "1"], [2, 3])
+        self.assertEqual([e["attempt"] for e in starts if e["trial_id"] == "1"], [2, 3, 4])
         self.assertEqual(summary["suspended"], ["dsh"])
         self.assertFalse(summary["halted"])
         self.assertEqual(sum(e["phase"] == "SUCCESS" for e in events), 118)

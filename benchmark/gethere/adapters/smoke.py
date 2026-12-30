@@ -6,11 +6,10 @@ import queue
 import threading
 import time
 
-from . import FreshOnly
 from .mcp_stdio import call
 
 
-class SmokeAdapter(FreshOnly):
+class SmokeAdapter:
     model = "offline-smoke"
 
     def __init__(self, *, config, stage, logs):

@@ -24,22 +24,14 @@ def now():
     return time.clock_gettime_ns(getattr(time, "CLOCK_MONOTONIC_RAW", time.CLOCK_MONOTONIC))
 
 
+COUNTERS = frozenset(
+    "input_tokens output_tokens cache_read_input_tokens cache_creation_input_tokens "
+    "reasoning_output_tokens thinking_tokens".split()
+)
+
+
 def token_counts(obj):
-    return {
-        key: val
-        for key, val in obj.items()
-        if key
-        in {
-            "input_tokens",
-            "output_tokens",
-            "cache_read_input_tokens",
-            "cache_creation_input_tokens",
-            "reasoning_output_tokens",
-            "thinking_tokens",
-        }
-        and type(val) is int
-        and val >= 0
-    }
+    return {k: v for k, v in obj.items() if k in COUNTERS and type(v) is int and v >= 0}
 
 
 def stop_reason(obj):
@@ -93,6 +85,19 @@ class Gate(BaseHTTPRequestHandler):
 
     def finished(self):
         return self.server.done.is_set() or now() >= self.server.deadline
+
+    def forward(self, data=None):
+        """A broken pipe writing to the local CLI says nothing about upstream health."""
+        try:
+            if data is None:
+                self.end_headers()
+            else:
+                self.wfile.write(data)
+            return True
+        except OSError:
+            if not self.finished():
+                self.server.emit("adapter_error", reason="cli_disconnected", source="route")
+            return False
 
     def do_POST(self):
         # A non-messages request (e.g. a provider file upload) is local-only.
@@ -163,7 +168,8 @@ class Gate(BaseHTTPRequestHandler):
             self.send_response(200)
             self.send_header("Content-Type", mime)
             self.send_header("Connection", "close")
-            self.end_headers()
+            if not self.forward():
+                return
             sent = True
             if "event-stream" in mime:
                 for line in res:
@@ -185,8 +191,8 @@ class Gate(BaseHTTPRequestHandler):
                             error = "sse_error"
                         for src in (obj, obj.get("message") or {}):
                             stats.update(token_counts(src.get("usage") or {}))
-                    self.wfile.write(line)
-                    self.wfile.flush()
+                    if not self.forward(line):
+                        return
                 if not complete and not error:
                     error = "stream_incomplete"
             else:
@@ -197,7 +203,7 @@ class Gate(BaseHTTPRequestHandler):
                 complete = obj.get("type") == "message"
                 if not complete:
                     error = "invalid_response"
-                self.wfile.write(data)
+                self.forward(data)
         except Exception as exc:
             error = error or type(exc).__name__
             if not sent:

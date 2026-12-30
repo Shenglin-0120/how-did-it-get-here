@@ -109,6 +109,39 @@ class SeedTests(unittest.TestCase):
                     cli.parser().parse_args(args)
                 self.assertEqual(error.exception.code, 2)
 
+    def test_seed_list_is_unscored_and_uses_the_common_queue(self):
+        path = self.root / "seeds.json"
+        args = [*self.base, *RUN, "--seeds", str(path), "--parallel", "2"]
+        for bad in ([], {}, [True], [1.0], [0, "00"], [2**63]):
+            path.write_text(json.dumps(bad))
+            with self.assertRaises(ValueError):
+                cli.main(args)
+        path.write_text(json.dumps([0, "-42", 2**63 - 1]))
+        with (
+            patch.object(cli, "show") as show,
+            patch.object(cli, "preflight", return_value=self.root / "check") as pre,
+            patch.object(
+                cli, "slots_locked", return_value=contextlib.nullcontext([("0", "1"), ("2", "3")])
+            ),
+            patch.object(cli.os, "geteuid", return_value=0),
+            patch.object(cli.signal, "signal"),
+            patch.object(cli.shutil, "disk_usage", return_value=Mock(free=10**12)),
+            patch.object(cli.adapters, "preflight"),
+            patch.object(cli, "batch", return_value={"review_needed": False}) as batch,
+            patch.object(cli, "validate_templates") as frozen,
+        ):
+            cli.main(args)
+            pre.assert_not_called()
+            self.assertEqual(show.call_args.args[0]["jobs"], 2)
+            cli.main([*args, "--execute"])
+            self.assertEqual(pre.call_args.args[1], [0, 1])
+            specs = batch.call_args.args[1]
+            self.assertEqual(
+                [s["world_id"] for s in specs], ["seed:0", "seed:-42", f"seed:{2**63 - 1}"]
+            )
+            self.assertTrue(all(s["acceptance"] and "primary_sha256" not in s for s in specs))
+            frozen.assert_not_called()
+
     def test_custom_run_keeps_preflight_and_frozen_runs_still_check_templates(self):
         pairs = [("0", "1"), ("2", "3"), ("4", "5")]
         check = self.root / "preflight.json"

@@ -85,7 +85,7 @@ class TestCheckpoints(unittest.TestCase):
         status["checkpoint_sha256"] = (self.checkpoint / "manifest.sha256").read_text().strip()
         write(self.src / "status.json", status)
 
-        adapter = Mock(model=status["model"])
+        adapter = Mock(spec=runtime.adapters.Adapter, model=status["model"])
         with (
             patch.object(runtime, "environment", return_value={}),
             patch.object(runtime.adapters, "create_adapter", return_value=adapter),
@@ -104,7 +104,9 @@ class TestCheckpoints(unittest.TestCase):
         self.assertEqual(runtime.read(trial.seed / self.advances), self.progress)
         self.assertEqual(runtime.read(trial.resume / "baseline.json"), manifest["baseline"])
         self.assertEqual((trial.root / "agent_workspace/scripts/mine").read_bytes(), b"print(1)")
-        adapter.restore.assert_called_once_with({"mode": "fresh", "native_session": False})
+        self.assertEqual(trial.status["resume_mode"], "fresh")
+        adapter.prepare.assert_called_once_with()
+        adapter.start.assert_not_called()
 
     def test_historical_export_roundtrip_including_workspace_and_client(self):
         write(
