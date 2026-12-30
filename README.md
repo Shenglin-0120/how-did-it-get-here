@@ -10,6 +10,12 @@ That is the entire task prompt for one GetHere trial. The agent starts in a fres
 
 GetHere uses Minecraft’s built-in advancements as independently testable goals. Acquiring an iron ingot can be the goal of one trial and a step along the way in another. Starting different trials in the same world lets researchers study how the final goal shapes an agent’s early decisions.
 
+## Real-time gameplay on consumer hardware
+
+A **MacBook Air M3 with 16 GB of memory** ran both the Minecraft server and client locally without a discrete GPU. During a 20-second movement test at 1280 × 720, the client averaged **76.34 FPS** while Apple’s VideoToolbox recorded H.264 video at **57.65 FPS**.
+
+This preliminary Apple Silicon test used scripted inputs and measured gameplay and recording only. It excluded model inference. On macOS, you can [preview trials and run offline tests](#try-the-planner). Full agent trials currently require a [Linux host with an NVIDIA GPU](benchmark/RUNTIME.md#prepare-a-linux-host).
+
 ## The evaluation
 
 | | Reference protocol |
