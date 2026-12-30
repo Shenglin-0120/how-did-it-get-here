@@ -16,6 +16,10 @@ set -euo pipefail
 #   5. Launches capture_d (XShm+XFixes -> fb.shm), audio_d (PA -> audio.shm),
 #      input_d (XTest <- input.sock), and host-only judge_d (HTTP+SSE -> judge.sock)
 
+# The native launcher supplies private per-run paths. Docker keeps its mount layout.
+GH_BENCH="${GH_BENCH:-/opt/gethere}"
+GH_RESUME="${GH_RESUME:-/resume}"
+GH_PORT="${GH_PORT:-25565}"
 MC_META="${MC_META:-/mc_cache/versions/26.4.1/launch_meta.json}"
 GAME_DIR="${GAME_DIR:-/run_state/game}"
 WORLD_NAME="${WORLD_NAME:-gethere_run}"
@@ -43,10 +47,10 @@ MC_RENDER_DISTANCE="${MC_RENDER_DISTANCE:-8}"
 MC_SIM_DISTANCE="${MC_SIM_DISTANCE:-6}"
 MC_MAX_FPS="${MC_MAX_FPS:-120}"
 MC_XMX="${MC_XMX:-3G}"
-if [[ -f /resume/baseline.json ]]; then
+if [[ -f "$GH_RESUME/baseline.json" ]]; then
   for file in options.txt debug-profile.json; do
-    if [[ -f "/resume/game/$file" ]]; then
-      cp "/resume/game/$file" "${GAME_DIR}/$file"
+    if [[ -f "$GH_RESUME/game/$file" ]]; then
+      cp "$GH_RESUME/game/$file" "${GAME_DIR}/$file"
     fi
   done
 fi
@@ -101,7 +105,11 @@ fi
 export DISPLAY=":${DISPLAY_NUM}"
 export XCURSOR_THEME="${XCURSOR_THEME:-DMZ-White}"
 export XCURSOR_SIZE="${XCURSOR_SIZE:-24}"
-Xvfb "${DISPLAY}" -screen 0 "${FRAME_WIDTH}x${FRAME_HEIGHT}x24+32" -ac +extension GLX +extension MIT-SHM +extension XTEST +render -noreset -nolisten tcp \
+X_AUTH=(-ac)
+if [[ -n "${GH_RUNTIME:-}" ]]; then
+  X_AUTH=(-auth "${XAUTHORITY:?missing native X11 cookie}")
+fi
+Xvfb "${DISPLAY}" -screen 0 "${FRAME_WIDTH}x${FRAME_HEIGHT}x24+32" "${X_AUTH[@]}" +extension GLX +extension MIT-SHM +extension XTEST +render -noreset -nolisten tcp \
   >"${TELEM_DIR}/xvfb.log" 2>&1 &
 XVFB_PID=$!
 
@@ -111,7 +119,7 @@ for i in $(seq 1 30); do
 done
 
 # 2. Start headless PulseAudio with true stereo null sink (48kHz front-left,front-right)
-export XDG_RUNTIME_DIR="/tmp/pa_runtime"
+export XDG_RUNTIME_DIR="${GH_RUNTIME:-/tmp/pa_runtime}"
 mkdir -p "${XDG_RUNTIME_DIR}"
 chmod 700 "${XDG_RUNTIME_DIR}"
 export PULSE_SERVER="unix:${XDG_RUNTIME_DIR}/pulse_native"
@@ -132,11 +140,11 @@ export ALSOFT_DRIVERS=pulse
 # 2.5 Ensure unified clock.shm exists (orchestrator pre-creates it in BOOTING; standalone defaults to RUNNING)
 CLOCK_SHM="${TELEM_DIR}/clock.shm"
 if [[ ! -f "${CLOCK_SHM}" ]]; then
-  python3 - << PY
+  python3 - "$GH_BENCH/gethere" "$CLOCK_SHM" "$BUDGET_MS" <<'PY'
 import sys
-sys.path.insert(0, "/opt/gethere/gethere")
+sys.path.insert(0, sys.argv[1])
 from match_clock import MatchClock
-c = MatchClock("${CLOCK_SHM}", writable=True, budget_ms=int("${BUDGET_MS}"))
+c = MatchClock(sys.argv[2], writable=True, budget_ms=int(sys.argv[3]))
 c.set_ready("standalone_init")
 c.start_running("standalone_init")
 c.close()
@@ -144,7 +152,7 @@ PY
 fi
 
 # 3. Start native capture_d, audio_d, input_d
-/opt/gethere/native/capture_d \
+"$GH_BENCH/native/capture_d" \
   --display "${DISPLAY}" \
   --shm "${IPC_DIR}/fb.shm" \
   --clock "${CLOCK_SHM}" \
@@ -154,7 +162,7 @@ fi
   >"${TELEM_DIR}/capture_d.log" 2>&1 &
 CAP_PID=$!
 
-/opt/gethere/native/audio_d \
+"$GH_BENCH/native/audio_d" \
   --source "mc_stereo.monitor" \
   --shm "${IPC_DIR}/audio.shm" \
   --perf-log "${TELEM_DIR}/audio_perf.jsonl" \
@@ -165,7 +173,7 @@ F3_FLAG=""
 if [[ "${ALLOW_F3}" == "0" ]]; then
   F3_FLAG="--no-f3"
 fi
-/opt/gethere/native/input_d \
+"$GH_BENCH/native/input_d" \
   --display "${DISPLAY}" \
   --sock "${IPC_DIR}/input.sock" \
   --clock "${CLOCK_SHM}" \
@@ -190,19 +198,37 @@ if [[ "${RENDER_MODE}" == "cpu" ]]; then
   fi
 fi
 
-eval "$(python3 - << PY
-import json, shlex
-m = json.load(open("${MC_META}"))
+eval "$(python3 - "$MC_META" "${GH_CACHE:-/mc_cache}" <<'PY'
+import json, shlex, sys
+m = json.load(open(sys.argv[1]))
 old_root = m["assets_dir"].rsplit("/assets", 1)[0]
-new_root = "/mc_cache"
+new_root = sys.argv[2]
 for k in ("version", "java_bin", "main_class", "client_jar", "server_jar", "natives_dir", "assets_dir", "asset_index", "classpath"):
     val = str(m.get(k, "")).replace(old_root, new_root)
     print(f"MC_{k.upper()}={shlex.quote(val)}")
 PY
 )"
+MC_JAVA_BIN="${GH_JAVA:-$MC_JAVA_BIN}"
+
+client_prefix=()
+if [[ -n "${GH_RUNTIME:-}" && -n "${GH_VGLRUN:-}" ]]; then
+  # Vanilla migrates unversioned options and resets the graphics preference.
+  # Only edit the disposable client copy, including on checkpoint restore.
+  python3 - "$MC_CLIENT_JAR" "$GAME_DIR/options.txt" <<'PY'
+import json, sys, zipfile
+from pathlib import Path
+with zipfile.ZipFile(sys.argv[1]) as client:
+    version = json.loads(client.read("version.json"))["world_version"]
+options = Path(sys.argv[2])
+lines = options.read_text().splitlines()
+lines = [ln for ln in lines if not ln.startswith(("version:", "preferredGraphicsBackend:"))]
+options.write_text("\n".join([f"version:{version}", 'preferredGraphicsBackend:"opengl"', *lines]) + "\n")
+PY
+  client_prefix=("$GH_VGLRUN" -d egl -c proxy)
+fi
 
 if [[ ! -f "${GRAPH_PATH}" ]]; then
-  python3 /opt/gethere/gethere/advancement_graph.py --client-jar "${MC_CLIENT_JAR}" --out "${GRAPH_PATH}"
+  python3 "$GH_BENCH/gethere/advancement_graph.py" --client-jar "${MC_CLIENT_JAR}" --out "${GRAPH_PATH}"
 fi
 
 # 5. Prepare world & start optional localhost dedicated vanilla server (eliminates Open-to-LAN & Difficulty UI)
@@ -212,7 +238,7 @@ JUDGE_WORLD_DIR="${GAME_DIR}/saves/${WORLD_NAME}"
 QUICK_PLAY_ARGS=()
 
 if [[ "${SERVER_MODE}" == "dedicated" ]]; then
-  SRV_DIR="/run_state/dedicated_server"
+  SRV_DIR="${GH_SERVER:-/run_state/dedicated_server}"
   mkdir -p "${SRV_DIR}"
   if [[ -n "${SEED_TEMPLATE}" && -d "${SEED_TEMPLATE}" && ! -d "${SRV_DIR}/world" ]]; then
     cp -a "${SEED_TEMPLATE}" "${SRV_DIR}/world"
@@ -221,7 +247,7 @@ if [[ "${SERVER_MODE}" == "dedicated" ]]; then
   printf '[]\n' > "${SRV_DIR}/ops.json"
   cat << SPROP > "${SRV_DIR}/server.properties"
 server-ip=127.0.0.1
-server-port=25565
+server-port=${GH_PORT}
 level-name=world
 gamemode=survival
 force-gamemode=true
@@ -251,7 +277,8 @@ SPROP
   SRV_PID=$!
 
   # Wait until dedicated server finishes startup ("Done (")
-  for i in $(seq 1 150); do
+  for i in $(seq 1 "${GH_SERVER_POLLS:-150}"); do
+    if [[ -n "${GH_RUNTIME:-}" ]]; then kill -0 "$SRV_PID"; fi
     if [[ -f "${SRV_DIR}/logs/latest.log" ]] && grep -q "Done (" "${SRV_DIR}/logs/latest.log"; then
       break
     fi
@@ -260,7 +287,7 @@ SPROP
 
   JUDGE_GAME_DIR="${SRV_DIR}"
   JUDGE_WORLD_DIR="${SRV_DIR}/world"
-  QUICK_PLAY_ARGS=(--quickPlayMultiplayer "127.0.0.1:25565")
+  QUICK_PLAY_ARGS=(--quickPlayMultiplayer "127.0.0.1:${GH_PORT}")
 else
   if [[ -n "${SEED_TEMPLATE}" && -d "${SEED_TEMPLATE}" && ! -d "${GAME_DIR}/saves/${WORLD_NAME}" ]]; then
     cp -a "${SEED_TEMPLATE}" "${GAME_DIR}/saves/${WORLD_NAME}"
@@ -285,13 +312,13 @@ fi
 
 # Start zero-mod judge_d with host-only read-only control-plane socket & unified clock
 JUDGE_EXTRA_ARGS=(--sock "${TELEM_DIR}/judge.sock" --clock "${CLOCK_SHM}" --world-dir "${JUDGE_WORLD_DIR}" --player-name "${PLAYER_NAME}")
-if [[ -f /resume/baseline.json ]]; then
-  JUDGE_EXTRA_ARGS+=(--baseline /resume/baseline.json)
+if [[ -f "$GH_RESUME/baseline.json" ]]; then
+  JUDGE_EXTRA_ARGS+=(--baseline "$GH_RESUME/baseline.json")
 fi
 if [[ -n "${TARGET_ADVANCEMENTS}" ]]; then
   JUDGE_EXTRA_ARGS+=(--target-advancements "${TARGET_ADVANCEMENTS}")
 fi
-python3 -u /opt/gethere/gethere/judge_d.py \
+python3 -u "$GH_BENCH/gethere/judge_d.py" \
   --game-dir "${JUDGE_GAME_DIR}" \
   --world-name "${WORLD_NAME}" \
   --graph "${GRAPH_PATH}" \
@@ -303,6 +330,12 @@ JUDGE_PID=$!
 # Clean shutdown handler: stop client first, then cleanly flush & stop dedicated server, then judge_d
 cleanup() {
   echo "[entrypoint_world] Shutting down gracefully..." >&2
+  if (( ${#client_prefix[@]} )) && [[ -n "${MC_PID:-}" ]] && "$GH_BENCH/native/input_d" --close-window; then
+    for _ in {1..40}; do
+      kill -0 "$MC_PID" 2>/dev/null || break
+      sleep 0.1
+    done
+  fi
   kill -TERM "${MC_PID:-}" 2>/dev/null || true
   wait "${MC_PID:-}" 2>/dev/null || true
   if [[ -n "${SRV_PID}" ]]; then
@@ -313,11 +346,15 @@ cleanup() {
   wait "${JUDGE_PID}" 2>/dev/null || true
   kill -TERM "${INP_PID}" "${AUD_PID}" "${CAP_PID}" "${PA_PID}" "${XVFB_PID}" 2>/dev/null || true
 }
-trap cleanup TERM INT
+if [[ -n "${GH_RUNTIME:-}" ]]; then
+  trap 'cleanup; exit 0' TERM INT
+else
+  trap cleanup TERM INT
+fi
 
 cd "${GAME_DIR}"
 echo "[entrypoint_world] Launching Vanilla MC ${MC_VERSION} (${SERVER_MODE}: ${QUICK_PLAY_ARGS[*]:-title_screen})" >&2
-"${MC_JAVA_BIN}" -Xmx"${MC_XMX}" -Xms1G \
+"${client_prefix[@]}" "${MC_JAVA_BIN}" -Xmx"${MC_XMX}" -Xms1G \
   -Djava.library.path="${MC_NATIVES_DIR}" \
   -cp "${MC_CLASSPATH}" \
   "${MC_MAIN_CLASS}" \

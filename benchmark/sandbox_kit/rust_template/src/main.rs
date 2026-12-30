@@ -2,6 +2,7 @@ use memmap2::MmapOptions;
 use serde_json::json;
 use std::fs::File;
 use std::io::{BufRead, BufReader, Write};
+use std::os::fd::{FromRawFd, RawFd};
 use std::os::unix::net::UnixStream;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -28,7 +29,17 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
 
     // 3. Ping input.sock
-    let mut sock = UnixStream::connect(format!("{ipc_dir}/input.sock"))?;
+    let mut sock = match std::env::var_os("GETHERE_INPUT_FD") {
+        Some(value) => {
+            let fd: RawFd = value.to_str().ok_or("invalid input fd")?.parse()?;
+            if fd < 3 {
+                return Err("invalid input fd".into());
+            }
+            // Native transfers ownership of a connected stream to this process.
+            unsafe { UnixStream::from_raw_fd(fd) }
+        }
+        None => UnixStream::connect(format!("{ipc_dir}/input.sock"))?,
+    };
     writeln!(sock, "{}", json!({"op": "ping"}))?;
     sock.flush()?;
     let mut reader = BufReader::new(sock);

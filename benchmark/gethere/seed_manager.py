@@ -144,9 +144,11 @@ def generate_seed_template(
     return dest
 
 
-def local_template(base: Path, seed: str | None = None) -> Path:
+def local_template(
+    base: Path, seed: str | None = None, *, launch_meta: Path | None = None
+) -> Path:
     """With no seed use DEV42, always distinct from an explicit --seed 42."""
-    meta = base / f"mc_cache/versions/{VERSION}/launch_meta.json"
+    meta = launch_meta or base / f"mc_cache/versions/{VERSION}/launch_meta.json"
     if seed is None:
         dest = base / "seeds/seed_42_easy"
         if (dest / "level.dat").is_file():

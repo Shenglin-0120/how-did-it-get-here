@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import queue
+import shlex
 import threading
 import time
 
@@ -55,7 +56,10 @@ class SmokeAdapter:
             )
 
             def run(body):
-                return int(invoke("cat > gh_counter <<'PY'\n" + body + "PY\npython3 gh_counter"))
+                # Bash 5.0 stores heredocs in ephemeral files. Write the fixture
+                # directly so both script versions are available to the tracer.
+                command = f"printf '%s' {shlex.quote(body)} > gh_counter && python3 gh_counter"
+                return int(invoke(command))
 
             before = run(first)
             value = run(second)

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
 import datetime as dt
 import importlib
 import json
@@ -59,7 +60,12 @@ def cutoff(s):
 
 def parser():
     p = argparse.ArgumentParser(prog="python3 -m gethere")
-    p.add_argument("--base", type=Path, default=DEFAULT_BASE)
+    p.add_argument("--base", type=Path, help="Override the selected backend's data directory")
+    p.add_argument(
+        "--backend",
+        choices=("docker", "native"),
+        help="Docker by default. Linux Native is single-trial and unscored.",
+    )
     p.add_argument(
         "--plugin", action="append", default=[], help="Trusted module registering an adapter"
     )
@@ -79,6 +85,8 @@ def parser():
         "usage",
     ):
         c = cmds.add_parser(action)
+        if action in ("check", "preflight", "run", "resume", "smoke"):
+            c.add_argument("--backend", dest="local_backend", choices=("docker", "native"))
         if action in ("batch", "plan"):
             c.add_argument("--config", type=Path, default=CANDIDATES)
             c.add_argument("--agents", nargs="+", help="Adapter list for the task manifest")
@@ -176,10 +184,24 @@ def seed_worlds(path):
 
 
 def main(argv=None):
-    args = parser().parse_args(argv)
+    cli = parser()
+    args = cli.parse_args(argv)
+    if selected := getattr(args, "local_backend", None):
+        if args.backend and args.backend != selected:
+            cli.error("Conflicting backend selections")
+        args.backend = selected
+    args.backend = args.backend or "docker"
+    native = None
+    if args.backend == "native":
+        from .backends import native
+
+        if args.action in ("batch", "plan"):
+            cli.error("Linux Native supports unscored single trials only")
+        if getattr(args, "slot", 1) != 1 or getattr(args, "jobs", 1) != 1:
+            cli.error("Linux Native permits only --slot 1 and --jobs 1")
     for mod in args.plugin:
         importlib.import_module(mod)
-    base = args.base.resolve()
+    base = (args.base or (native.DEFAULT_BASE if native else DEFAULT_BASE)).resolve()
     settings = read(args.settings) if args.settings else {}
     op = args.action
     if op == "usage":
@@ -203,6 +225,9 @@ def main(argv=None):
         )
         return
     if op == "check":
+        if native:
+            show(native.check(base, settings))
+            return
         show(
             {
                 "worlds": list(validate_templates(base)),
@@ -278,8 +303,12 @@ def main(argv=None):
         specs = []
     for s in specs:
         target_prompt(s["target"])
+        if native and s["agent"] != "smoke" and s["agent"] not in native.BINARIES:
+            cli.error("Linux Native supports codex, dsh and agy")
     if op in ("run", "batch", "resume") and not args.execute:
         info = dispatch if op == "batch" else {}
+        if native:
+            info = {"backend": "native", "included": False}
         if op == "batch" and args.continue_batch:
             pending, history = remaining(base, args.continue_batch, specs, args.retries, dispatch)
             first = {}
@@ -298,12 +327,13 @@ def main(argv=None):
         show({"started": 0, "reason": "start_before", **dispatch})
         return
     if os.geteuid() != 0:
-        raise PermissionError("Use the operator account with Docker and workspace access")
+        raise PermissionError("Use the root operator account for execution")
     cancel = threading.Event()
     for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
         signal.signal(sig, lambda *_: cancel.set())
     slots = list(range(args.jobs)) if hasattr(args, "jobs") else [args.slot - 1]
-    with slots_locked(base, slots, settings.get("cpu")) as pairs:
+    lease = native.instance(base) if native else contextlib.nullcontext()
+    with lease, slots_locked(base, slots, settings.get("cpu")) as pairs:
         if op == "batch" and args.continue_batch:
             pending, history = remaining(base, args.continue_batch, specs, args.retries, dispatch)
             if not pending:
@@ -318,9 +348,17 @@ def main(argv=None):
             required = recording_space(max(t["budget_s"] for t in live), len(slots))
             if shutil.disk_usage(base).free < required:
                 raise OSError("Insufficient recording space for requested concurrency")
-            for a in set(s["agent"] for s in live):
-                adapters.preflight(a, settings.get(a, {}))
-        check = preflight(base, slots, pairs) if live or op == "preflight" else None
+            check_adapter = native.check_adapter if native else adapters.preflight
+            for a in {s["agent"] for s in live}:
+                check_adapter(a, settings.get(a, {}))
+        check = None
+        if live or op == "preflight":
+            if native:
+                from .backends.preflight import preflight as native_preflight
+
+                check = native_preflight(base, pairs[0], cancel)
+            else:
+                check = preflight(base, slots, pairs)
         if op == "preflight" or cancel.is_set():
             show({"preflight": check, "started": 0})
             return
@@ -348,6 +386,7 @@ def main(argv=None):
             t = Trial(
                 base,
                 **spec,
+                backend=args.backend,
                 config=settings.get(spec["agent"], {}),
                 slot=slots[0],
                 cpu_pair=pairs[slots[0]],

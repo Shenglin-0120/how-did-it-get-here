@@ -7,6 +7,7 @@ import os
 import queue
 import re
 import secrets
+import shlex
 import shutil
 import subprocess as sp
 import threading
@@ -219,6 +220,24 @@ def _remove_container(name):
     sp.run(["docker", "rm", "-f", name], timeout=10, stdout=sp.DEVNULL, stderr=sp.DEVNULL)
 
 
+def _proxy_env(config):
+    proxy = config.get("proxy")
+    if not proxy:
+        return {}
+    u = urlsplit(proxy)
+    if (
+        u.scheme not in ("http", "https")
+        or not u.hostname
+        or u.port == 0
+        or u.username is not None
+        or u.path not in ("", "/")
+        or u.query
+        or u.fragment
+    ):
+        raise ValueError("Expected an HTTP(S) proxy origin without credentials")
+    return dict.fromkeys(("HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy"), proxy)
+
+
 def _base_cmd(name, config, stage, cli_name, image, files, box):
     args = _container(stage, cli_name, "container:" + box)
     if name == "dsh":
@@ -231,19 +250,8 @@ def _base_cmd(name, config, stage, cli_name, image, files, box):
             "/tmp/node-addon-native-custom-loader-1001:"
             "rw,nosuid,nodev,exec,size=64m,uid=1001,gid=1001,mode=0700",
         ]
-    elif proxy := config.get("proxy"):
-        u = urlsplit(proxy)
-        if (
-            u.scheme not in ("http", "https")
-            or not u.hostname
-            or u.port == 0
-            or u.username is not None
-            or u.path not in ("", "/")
-            or u.query
-            or u.fragment
-        ):
-            raise ValueError("Expected an HTTP(S) proxy origin without credentials")
-        for key in ("HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy"):
+    else:
+        for key, proxy in _proxy_env(config).items():
             args += ["--env", key + "=" + proxy]
     _mount(args, files["login"], "/run/login")
     if name != "codex":
@@ -270,6 +278,17 @@ def _probe_codex(stage, image, container):
         "/bridge/codex-code-mode-host --listen stdio </dev/null >/dev/null || exit 22\n"
         "exec /usr/bin/python3 -I -B -u /bridge/mcp_stdio.py"
     )
+    try:
+        _probe_mcp(cmd + ["-i", "--entrypoint", "/bin/sh", image, "-ec", script])
+    except sp.TimeoutExpired:
+        _remove_container(container)
+        raise RuntimeError("Codex offline preflight timed out") from None
+    except sp.CalledProcessError as exc:
+        reason = {21: "codex_unavailable", 22: "code_mode_host_unavailable"}
+        raise RuntimeError(reason.get(exc.returncode, "Codex offline probe failed")) from None
+
+
+def _probe_mcp(cmd, **launch):
     requests = [
         {
             "jsonrpc": "2.0",
@@ -282,13 +301,14 @@ def _probe_codex(stage, image, container):
     ]
     try:
         result = sp.run(
-            cmd + ["-i", "--entrypoint", "/bin/sh", image, "-ec", script],
+            cmd,
             input="".join(json.dumps(r) + "\n" for r in requests),
             text=True,
             stdout=sp.PIPE,
             stderr=sp.DEVNULL,
             check=True,
             timeout=20,
+            **launch,
         )
         init, listing = map(json.loads, result.stdout.splitlines())
         tools = listing["result"]["tools"]
@@ -300,12 +320,6 @@ def _probe_codex(stage, image, container):
             and [t["name"] for t in tools] == ["console"]
         ):
             return
-    except sp.TimeoutExpired:
-        _remove_container(container)
-        raise RuntimeError("Codex offline preflight timed out") from None
-    except sp.CalledProcessError as exc:
-        reason = {21: "codex_unavailable", 22: "code_mode_host_unavailable"}
-        raise RuntimeError(reason.get(exc.returncode, "Codex offline probe failed")) from None
     except (KeyError, TypeError, ValueError):
         pass
     raise RuntimeError("GetHere MCP discovery failed")
@@ -318,13 +332,13 @@ class CLIAdapter:
         self.logs = logs
         self.model, self.box, self.files = _options(name, config)
         self.container = "gethere-cli-" + secrets.token_hex(10)
+        self.launch = {}
         self.proc = self.reader = self.cmd = None
         self.pending = queue.SimpleQueue()
         self.tools_ready = False
         self.stopped = False
 
-    def prepare(self):
-        check = preflight_cli(self.name, self.config)
+    def _stage_files(self, python="/usr/bin/python3", bridge=Path("/bridge"), modules=Path(".")):
         workspace = self.stage / "workspace"
         workspace.mkdir()
         workspace.chmod(0o755)
@@ -334,14 +348,13 @@ class CLIAdapter:
             hooks = workspace / ".agents"
             hooks.mkdir()
             hooks.chmod(0o755)
+            command = shlex.join([str(python), "-I", "-B", str(bridge / "gate.py")])
             policy = {
                 "gate": {
                     "PreToolUse": [
                         {
                             "matcher": "*",
-                            "hooks": [
-                                {"command": "/usr/bin/python3 -I -B /bridge/gate.py", "timeout": 5}
-                            ],
+                            "hooks": [{"command": command, "timeout": 5}],
                         }
                     ]
                 }
@@ -349,18 +362,19 @@ class CLIAdapter:
             (hooks / "hooks.json").write_text(json.dumps(policy))
             (hooks / "hooks.json").chmod(0o444)
         elif self.name == "dsh":
-            sources += ["route.py", "dsh_config.py"]
+            sources.extend(str(modules / s) for s in ("route.py", "dsh_config.py"))
             cert = _ca_cert(self.config)
             if cert:
                 self.files["ca"] = cert
         elif self.name == "codex":
             _stage_codex(self.stage, self.files, self.box)
         for filename in sources:
-            shutil.copyfile(SRC / filename, self.stage / filename)
+            shutil.copyfile(SRC / Path(filename).name, self.stage / filename)
             (self.stage / filename).chmod(0o444)
+        return sources
+
+    def _record(self, check, sources, **details):
         if self.name == "codex":
-            _probe_codex(self.stage, check["image"], self.container + "-probe")
-            check["tool_preflight"] = "passed"
             hashes = {name: digest(self.stage / name) for name in _codex_sources(self.files)}
         else:
             executable = self.files["cli"]
@@ -372,7 +386,7 @@ class CLIAdapter:
                 {
                     **check,
                     "adapter": self.name,
-                    "container": self.container,
+                    **details,
                     "entrypoint_sha256": hashes[self.name],
                     "executables_sha256": hashes,
                     "sources": {s: digest(self.stage / s) for s in sources},
@@ -380,6 +394,14 @@ class CLIAdapter:
                 indent=2,
             )
         )
+
+    def prepare(self):
+        check = preflight_cli(self.name, self.config)
+        sources = self._stage_files()
+        if self.name == "codex":
+            _probe_codex(self.stage, check["image"], self.container + "-probe")
+            check["tool_preflight"] = "passed"
+        self._record(check, sources, container=self.container)
         self.cmd = _base_cmd(
             self.name, self.config, self.stage, self.container, check["image"], self.files, self.box
         )
@@ -394,6 +416,7 @@ class CLIAdapter:
             stdin=sp.DEVNULL,
             stdout=sp.PIPE,
             stderr=sp.DEVNULL,
+            **self.launch,
         )
         self.reader = threading.Thread(target=self._pump, daemon=True)
         self.reader.start()

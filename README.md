@@ -40,6 +40,8 @@ The offline workspace includes a Python interpreter and C, C++, and Rust toolcha
 | Run an agent on your own seed | The configured host and [one adapter with model access](benchmark/gethere/adapters/README.md). The runner generates the world locally. |
 | Reproduce the reference study | The separate [Eval Worlds v1 package](benchmark/RUNTIME.md#frozen-worlds) with the five original saves. |
 
+Docker is the default for evaluation. On a dedicated Linux GPU instance without Docker, the [experimental Native backend](benchmark/RUNTIME.md#linux-native) supports one unscored trial at a time.
+
 ## Try the planner
 
 From a checkout, use Python 3.11 on Linux or macOS. These commands use local files only and need no GPU, game, or model account.

@@ -32,6 +32,7 @@ def make_config(
     budget_s,
     deadline_ns,
     ready_marker,
+    python="/usr/bin/python3",
     context_window=None,
     max_output_tokens=None,
 ):
@@ -72,7 +73,7 @@ def make_config(
                     "config": {
                         "serverName": "gethere",
                         "transport": "stdio",
-                        "command": "/usr/bin/python3",
+                        "command": python,
                         "args": args,
                         "toolLoading": "eager",
                         "toolCallTimeoutMs": budget_s * 1000,

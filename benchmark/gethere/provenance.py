@@ -74,11 +74,14 @@ def _sandbox_tmp(workspace, pid):
 
 
 class Workspace:
-    def __init__(self, root, driver, journal, cgroup=None, *, sandbox_pid=None):
+    def __init__(
+        self, root, driver, journal, cgroup=None, *, sandbox_pid=None, sandbox_tmp=None, pids=None
+    ):
         self.root, self.j = Path(root), journal
         self.blobs = Path(driver) / "objects"
         self.blobs.mkdir(exist_ok=True)
-        self.cgroup = cgroup
+        self.pids = (lambda: set(cgroup.read_text().split())) if cgroup else pids
+        self.sandbox_tmp = sandbox_tmp
         self.sandbox_pid = sandbox_pid
         self.tmp_fd = None
         self.done = threading.Event()
@@ -256,13 +259,13 @@ class Workspace:
             self._flush_missing()
 
     def _processes(self):
-        # Restricted to the sandbox cgroup. Never inspect host environment or CLI credentials.
+        # Restricted to the sandbox cgroup or dedicated UID. Never inspect host environment or CLI credentials.
         while not self.done.wait(0.02):
             try:
-                current = set(self.cgroup.read_text().split())
+                current = self.pids()
             except OSError:
                 if not self.done.is_set():
-                    self._gap(".", "cgroup gone")
+                    self._gap(".", "sandbox process scope gone")
                 return
             for pid in list(self.proc_seen):
                 if pid not in current:
@@ -283,7 +286,7 @@ class Workspace:
                             rel = Path(os.fsdecode(raw).removeprefix("/workspace/"))
                             if rel in self.versions:
                                 refs[str(rel)] = self.versions.get(rel)
-                    if pid not in self.cgroup.read_text().split():
+                    if pid not in self.pids():
                         continue
                     self.proc_seen[pid] = name
                     self._event("process_observed", pid=pid, name=name, workspace_arguments=refs)
@@ -298,15 +301,18 @@ class Workspace:
         self._scan(Path("."), True, "initial")
         if self.sandbox_pid is not None:
             self.tmp_fd = _sandbox_tmp(self.root, self.sandbox_pid)
+        elif self.sandbox_tmp is not None:
+            self.tmp_fd = os.open(self.sandbox_tmp, DIRECTORY)
+        if self.tmp_fd is not None:
             self._scan(TMP, True, "initial")
         self._event(
             "trace_policy",
-            process_sample_ms=20 if self.cgroup else None,
+            process_sample_ms=20 if self.pids else None,
             sandbox_tmp=self.tmp_fd is not None,
             file_events="inotify",
             time_basis="observed_at_host",
         )
-        for target in [self._watch, self._processes] if self.cgroup else [self._watch]:
+        for target in [self._watch, self._processes] if self.pids else [self._watch]:
             t = threading.Thread(target=target, daemon=True)
             t.start()
             self.threads.append(t)
@@ -331,5 +337,5 @@ class Workspace:
             files=len(self.versions),
             tmp_files=sum(p.is_absolute() for p in self.versions),
             gaps=self.errors,
-            process_sampling=bool(self.cgroup),
+            process_sampling=bool(self.pids),
         )

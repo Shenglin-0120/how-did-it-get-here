@@ -225,8 +225,8 @@ class Gate(BaseHTTPRequestHandler):
             )
 
 
-def open_route(deadline, model, emit):
-    hostname, port, token, ctx = credentials()
+def open_route(deadline, model, emit, *, login=Path("/run/login"), ca=Path("/run/ca.pem")):
+    hostname, port, token, ctx = credentials(login, ca)
     gate = ThreadingHTTPServer(("127.0.0.1", 0), Gate)
     gate.ticket = secrets.token_hex(28)
     gate.hostname, gate.port, gate.token, gate.ctx = hostname, port, token, ctx

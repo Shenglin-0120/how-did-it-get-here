@@ -1,6 +1,6 @@
 # Running GetHere
 
-Run the commands below from `benchmark/`. Use a short, absolute path outside the checkout for the working data. The default is `/var/lib/gethere`. The examples use `$DATA` so that one host can keep several installations separate.
+Run the commands below from `benchmark/`. Use a short, absolute path outside the checkout for the working data. Docker is the default backend and stores data in `/var/lib/gethere`. [Linux Native](#linux-native) uses a separate directory. The examples use `$DATA` so that one host can keep several installations separate.
 
 ## Preview a study
 
@@ -68,6 +68,38 @@ To override the layout, add a top-level `cpu` object to the same local settings 
 ```
 
 Use the same data directory and layout for concurrent processes sharing a host. Slot locks live in that directory. Pass `--settings FILE` before the subcommand, including for preflight. Each run records the actual CPU assignment in `driver/protocol.json`.
+
+## Linux Native
+
+Use `--backend native` on a **dedicated, disposable Linux x86-64 instance** without Docker. The instance lock covers DEV42 preflight, one trial and any smoke continuation, even across different data directories. Only slot 1 is available. All results carry `backend=native` and `included=false`. Batch scheduling and primary scoring are disabled.
+
+The game, trusted online CLI and offline commands use distinct non-root UIDs. Offline commands run in a disposable chroot with seccomp, no new privileges, per-process limits, read-only frame and audio files, and a preconnected input channel. The CLI shares the host network. This setup lacks per-trial PID and network namespaces and aggregate cgroup limits. Keep other workloads and unrelated secrets off the instance.
+
+Use a prepared Ubuntu image with these dependencies.
+
+- Root access with chroot, UID/GID changes, CPU affinity, seccomp (`libseccomp.so.2`) and pidfd signalling. Allow at least five logical CPUs for the default layout.
+- Java 25, an authorized Minecraft cache as described above, Xvfb, xauth, xdpyinfo, PulseAudio, pactl, NVIDIA graphics, `nvidia-smi`, FFmpeg with `av1_nvenc` and `libopus`, and ffprobe. Build the capture, audio and input binaries with `make -C native`.
+- Python 3.11+ in `/opt/python`, `/opt/venv` with the sandbox libraries, GCC/G++, binutils, stable Rust under `/opt/toolchain/rustup`, and the offline Cargo vendor tree in `/opt/toolchain/vendor`. Keep these trees free of credentials. The sandbox copies them for each run.
+- A root-owned data directory, mode `0711`, with `mc_cache` pointing to the readable game cache. The world UID needs access to the checkout, Java and cache. Keep the controller's configuration and original login files private.
+
+From `benchmark/` in the prepared image's root shell, load its environment first. For an existing cache at `/mc_cache`, the following sets up the separate data directory once. The check and preview start no game or model.
+
+```sh
+DATA=/var/lib/gethere-native
+install -d -m 0711 "$DATA"
+ln -s /mc_cache "$DATA/mc_cache"
+python3 -B -m gethere --backend native check
+python3 -B -m gethere --backend native run --agent codex --seed 1234 \
+  --target minecraft:story/smelt_iron --budget 15m
+```
+
+For live verification, `python3 -B -m gethere --backend native smoke --with-resume` starts two sequential DEV42 segments without a model. Then run `python3 -B -m gethere --backend native preflight` to check active motion, recording and compilation. Static checks alone cannot verify graphics, encoding, sandbox permissions or service availability.
+
+**Headless NVIDIA graphics.** If Vulkan fails to enumerate surface present modes under Xvfb, install [VirtualGL](https://github.com/VirtualGL/virtualgl/releases/tag/3.1.5) on the Linux host and make `vglrun` and its libraries available to the world UID. Set `export GETHERE_NATIVE_GRAPHICS=virtualgl` before the checks and keep it set for subsequent runs. This selects vanilla OpenGL and routes only the game client through VirtualGL's EGL backend. It works on the run's copy of the client options, including during resume. Unset the variable to restore the normal client launch.
+
+Read `slots[0].renderer` in the native preflight report to confirm the graphics backend, driver and device selected by Minecraft. Software rendering or missing device evidence invalidates the check. The `render_mode` field selects performance thresholds. Hardware video encoding alone cannot verify GPU rendering.
+
+To contact a model, configure [Native CLI access](gethere/adapters/README.md#linux-native), pass `--settings FILE` before `run`, and append `--execute`. A live trial repeats DEV42 preflight and checks its own sandbox before releasing the clock. Either `--seed` or an installed frozen `--world` is supported. To extend the run, use `--backend native` with the [fresh continuation command](#extend-a-trial). Evidence and checkpoint verification use the same commands as Docker.
 
 ## Run on your own seed
 

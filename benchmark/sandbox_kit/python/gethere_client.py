@@ -1,7 +1,12 @@
-"""Minimal raw hardware driver SDK for GetHere sandbox (zero MC-specific logic)."""
+"""Minimal raw hardware driver SDK for GetHere sandbox (zero MC-specific logic).
+
+Native shells inherit GETHERE_INPUT_FD. When spawning a device client from
+Python, include pass_fds=(int(os.environ["GETHERE_INPUT_FD"]),) if set.
+"""
 
 from __future__ import annotations
 
+import contextlib
 import http.client
 import json
 import mmap
@@ -45,15 +50,19 @@ class GetHereClient:
             self._audio_fd = os.open(audio_path, os.O_RDONLY)
             self._audio_mm = mmap.mmap(self._audio_fd, 0, access=mmap.ACCESS_READ)
 
-        self._sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-        self._sock.connect(os.path.join(ipc_dir, "input.sock"))
+        inherited = os.environ.get("GETHERE_INPUT_FD")
+        if inherited is None:
+            self._sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            self._sock.connect(os.path.join(ipc_dir, "input.sock"))
+        else:
+            # Native passes one connected stream per command. Closing a client
+            # must not consume the inherited descriptor for subsequent clients.
+            self._sock = socket.fromfd(int(inherited), socket.AF_UNIX, socket.SOCK_STREAM)
         self._sock_r = self._sock.makefile("r", encoding="utf-8")
 
     def close(self) -> None:
-        try:
+        with contextlib.suppress(Exception):
             self.send({"op": "release_all"})
-        except Exception:
-            pass
         self._sock_r.close()
         self._sock.close()
         self._fb_mm.close()

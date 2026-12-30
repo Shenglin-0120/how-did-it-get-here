@@ -226,14 +226,23 @@ def preflight(base, slots, pairs):
     return out
 
 
-def environment(base, name, config, slot, budget, preflight_path, cpu_pair):
-    info = adapters.preflight(name, config)
+def environment(base, name, config, slot, budget, preflight_path, cpu_pair, *, backend="docker"):
+    if backend == "native":
+        from .backends.native import check_adapter
+
+        info = check_adapter(name, config)
+    elif backend == "docker":
+        info = adapters.preflight(name, config)
+    else:
+        raise ValueError("Unknown execution backend")
     if info.get("ok") is False:
         raise RuntimeError("Adapter failed readiness check")
     if not cpu_pair or not 0 <= slot < MAX_SLOTS or not isinstance(budget, int) or budget < 1:
         raise ValueError("Invalid slot or budget")
     if preflight_path:
         r = read(preflight_path)
+        if r.get("backend", "docker") != backend:
+            raise ValueError("Preflight backend mismatch")
         if not r["all_healthy"] or not any(
             (x["world_cpus"], x["agent_cpus"]) == cpu_pair
             and x["health_verdict"] == "HEALTHY"
@@ -249,12 +258,16 @@ def environment(base, name, config, slot, budget, preflight_path, cpu_pair):
     load = gpu()
     if not load or not all(shutil.which(x) for x in ("ffmpeg", "ffprobe")):
         raise RuntimeError("Missing GPU or encoder")
-    ids = sp.check_output(
-        ["docker", "image", "inspect", "--format", "{{.Id}}", WORLD, AGENT], text=True, timeout=10
-    ).split()
+    if backend == "docker":
+        ids = sp.check_output(
+            ["docker", "image", "inspect", "--format", "{{.Id}}", WORLD, AGENT], text=True, timeout=10
+        ).split()
+        platform = {"images": dict(zip(["world", "agent"], ids, strict=True))}
+    else:
+        platform = {"backend": "native", "kernel": os.uname().release}
     return dict(
+        **platform,
         adapter=info,
-        images=dict(zip(["world", "agent"], ids, strict=True)),
         host_gpu=load,
         free_bytes=free,
         slot=slot,
@@ -360,7 +373,13 @@ class Trial:
         attempt=1,
         acceptance=False,
         primary_sha256=None,
+        backend="docker",
     ):
+        if backend not in ("docker", "native"):
+            raise ValueError("Unknown execution backend")
+        if backend == "native" and (slot != 0 or primary_sha256 is not None):
+            raise ValueError("Native supports unscored single trials on slot 1 only")
+        self.backend, self.native = backend, None
         self.base = Path(base).resolve()
         self.agent = agent
         self.target = target
@@ -410,6 +429,8 @@ class Trial:
             primary_sha256=primary_sha256,
             included=False,
         )
+        if backend == "native":
+            self.status["backend"] = backend
         self.adapter = self.j = self.clock = self.mon = self.rec = self.trace = self.bridge = None
         self.env_started = False
         self.stop_reason = STOP_MANUAL
@@ -427,13 +448,29 @@ class Trial:
         atomic(self.root / "status.json", self.status)
 
     def prepare(self):
-        self.root.mkdir(mode=0o700, parents=True, exist_ok=False)
+        template = local_template
+        if self.backend == "native":
+            from .backends import native
+
+            self.native = native.NativeBackend(self)
+            native.make_run_dir(self.root)
+            native.make_run_dir(self.stage)
+            template = native.local_template
+        else:
+            self.root.mkdir(mode=0o700, parents=True, exist_ok=False)
+            self.stage.mkdir(mode=0o755, parents=True, exist_ok=False)
+            self.stage.chmod(0o755)
         self.logs.mkdir(mode=0o700)
-        self.stage.mkdir(mode=0o755, parents=True, exist_ok=False)
-        self.stage.chmod(0o755)
         self.update()
         env = environment(
-            self.base, self.agent, self.config, self.slot, self.budget, self.active_check, self.cpu_pair
+            self.base,
+            self.agent,
+            self.config,
+            self.slot,
+            self.budget,
+            self.active_check,
+            self.cpu_pair,
+            backend=self.backend,
         )
         self.resume = None
         if self.cp:
@@ -452,19 +489,22 @@ class Trial:
             self.seed = self.resume / "world"
             self.status.update(parent=m["attempt_id"], parent_sha256=self.cp_sha, resume_mode="fresh")
         elif self.agent == "smoke":
-            self.seed = local_template(self.base)
+            self.seed = template(self.base)
         elif self.world_id in WORLDS:
             w = validate_templates(self.base)[self.world_id]
             self.seed = self.base / "eval_worlds_v1/frozen/templates" / self.world_id
             self.status.update(freeze_sha256=FREEZE, world_sha256=w["tree_sha256"])
         else:
-            self.seed = local_template(self.base, custom_seed(self.world_id))
+            self.seed = template(self.base, custom_seed(self.world_id))
             self.status.update(world_sha256=read(self.seed / MARKER)["sha256"])
         if not (self.seed / "level.dat").is_file():
             raise ValueError("Missing world")
-        self.adapter = adapters.create_adapter(
-            self.agent, config=self.config, stage=self.stage, logs=self.logs
-        )
+        if self.native:
+            self.adapter = self.native.adapter()
+        else:
+            self.adapter = adapters.create_adapter(
+                self.agent, config=self.config, stage=self.stage, logs=self.logs
+            )
         self.adapter.prepare()
         if self.cp:
             if m["agent"] != self.agent or m["model"] != self.adapter.model:
@@ -488,12 +528,12 @@ class Trial:
         if not (tel / "judge.sock").is_socket():
             raise RuntimeError("Judge unavailable")
         validate_play_world(self.base, self.root / "world_state/dedicated_server/world", self.world_id)
-        self.cgroup, self.sandbox_pid = sandbox_scope("gethere-agent-" + self.id)
+        if not self.native:
+            self.cgroup, self.sandbox_pid = sandbox_scope("gethere-agent-" + self.id)
 
-    def boot(self):
-        self.env_started = True
+    def _start_docker(self):
         env = read(self.logs / "protocol.json")["environment"]
-        meta = start_run(
+        return start_run(
             self.id,
             self.base,
             "26.4.1",
@@ -513,6 +553,22 @@ class Trial:
             resume_dir=self.resume,
             on_ready=self._ready,
         )
+
+    def boot(self):
+        self.env_started = True
+        if self.native:
+            meta = self.native.start(on_ready=self._ready)
+            sandbox = self.native.sandbox
+            containers = []
+            workspace = sandbox.workspace
+            scope = {"sandbox_tmp": sandbox.tmp, "pids": self.native.pids}
+            console = {"command": sandbox.command, "owner": self.native.cli_uid}
+        else:
+            meta = self._start_docker()
+            containers = [meta["world_container"], meta["agent_container"]]
+            workspace = self.root / "agent_workspace"
+            scope = {"cgroup": self.cgroup, "sandbox_pid": self.sandbox_pid}
+            console = {}
         clk = self.clock = MatchClock(meta["clock_shm"], writable=True)
         s = clk.read()
         self.zero = s["start_mono_ns"]
@@ -522,20 +578,17 @@ class Trial:
             self.root / "ipc", self.root / "recording", self.zero, offset_ms=self.offset
         )
         self.rec.start()
-        self.mon = Monitor(
-            self.root, self.j, self.rec, [meta["world_container"], meta["agent_container"]]
-        )
+        self.mon = Monitor(self.root, self.j, self.rec, containers)
         self.mon.start()
-        self.trace = Workspace(
-            self.root / "agent_workspace", self.logs, self.j, self.cgroup, sandbox_pid=self.sandbox_pid
-        )
+        self.trace = Workspace(workspace, self.logs, self.j, **scope)
         self.trace.start()
         self.bridge = Bridge(
             self.stage / "io.sock",
-            meta["agent_container"],
+            meta.get("agent_container"),
             self.deadline,
             self.logs / "console.jsonl",
             self.j,
+            **console,
         )
         self.j.emit(
             "anchor",
@@ -580,6 +633,8 @@ class Trial:
             if self.cancel.is_set():
                 self.trigger = "CANCELLED"
                 break
+            if self.native and self.native.world.proc.poll() is not None:
+                self.mon.invalid = "world_exited"
             if self.mon.invalid:
                 self.trigger = "INVALID_ENV"
                 break
@@ -653,6 +708,12 @@ class Trial:
             if result:
                 rec_status.update(result)
 
+        def native_console_stop():
+            # Close the launcher before reaping offline descendants. Keep the
+            # workspace in place for the final trace scan while the game saves.
+            self._safe("bridge_close", self.bridge.close)
+            self.native.sandbox.stop()
+
         jobs = []
         if self.mon:
             self.mon.done.set()
@@ -661,13 +722,17 @@ class Trial:
         for obj, name, fn in [
             (self.rec, "recorder_stop", recorder_stop),
             (self.adapter, "adapter_stop", lambda: self.adapter.stop()),
+            (self.bridge if self.native else None, "sandbox_stop", native_console_stop),
         ]:
             if obj:
                 t = threading.Thread(target=self._safe, args=(name, fn))
                 t.start()
                 jobs.append(t)
         if self.env_started:
-            self._safe("world_stop", lambda: stop_run(self.id, self.base, self.stop_reason))
+            if self.native:
+                self._safe("world_stop", lambda: self.native.world.close(self.stop_reason))
+            else:
+                self._safe("world_stop", lambda: stop_run(self.id, self.base, self.stop_reason))
         for t in jobs:
             t.join()
         if self.adapter:
@@ -675,10 +740,12 @@ class Trial:
             # The CLI stdout reader may deliver a service error just before EOF.
             if self.j:
                 self._safe("drain", self.events)
-        if self.bridge:
+        if self.bridge and not self.native:
             self._safe("bridge_close", self.bridge.close)
         if self.trace:
             self.status["trace"] = self._safe("trace", self.trace.stop)
+        if self.native:
+            self._safe("native_close", self.native.close)
         if self.mon:
             self.status["health"] = self._safe("health", self.mon.stop)
         if self.rec:
@@ -689,6 +756,8 @@ class Trial:
             (self._safe("judge_read", lambda: read(report_path)) or {}) if report_path.exists() else {}
         )
         result = verdict(self.interrupt_reason or self.trigger, report)
+        if self.native and self.failures:
+            result = "INVALID_ENV"
         if result in ("INVALID_CLI", "INVALID_SERVICE"):
             reason = (
                 self.status.get("cli_stop_reason") if result == "INVALID_CLI" else self.interrupt_detail
@@ -725,7 +794,9 @@ class Trial:
             self.status["streams"] = self._safe(
                 "timeline", lambda: timeline(self.root, self.zero, self.offset)
             )
-        if report.get("finalized") and report.get("integrity_ok"):
+        if report.get("finalized") and report.get("integrity_ok") and not (
+            self.native and self.failures
+        ):
             fields = (
                 "elapsed_ms",
                 "target",

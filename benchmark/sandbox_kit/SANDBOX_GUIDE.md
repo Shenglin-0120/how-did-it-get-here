@@ -13,6 +13,8 @@ You perceive the world only through raw screen pixels and 48 kHz stereo audio, a
 | `/run/gethere/ipc/input.sock` | Write-only Unix socket | Native keyboard & mouse events (JSON-Lines) |
 | `/run/gethere/ipc/llm.sock` | HTTP over Unix socket | LLM API proxy (if running an internal model loop) |
 
+On Linux Native, `GETHERE_INPUT_FD` supplies an already connected input stream in place of `input.sock`. The Python client and Rust template use it automatically. A Python subprocess that needs input must inherit it via `pass_fds=(int(os.environ["GETHERE_INPUT_FD"]),)` when set. There is no `llm.sock` on this backend.
+
 ## 2. Frame Buffer Header (`fb.shm`, offset `0`, 128 bytes)
 
 Little-endian fields (`<8I8Q`):

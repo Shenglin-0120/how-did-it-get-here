@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 In-sandbox E2E Pipeline & Preflight Verification Script.
-Intended to be executed INSIDE the untrusted gethere-agent container!
+Run inside the disposable DEV42 agent container or native development sandbox.
 Verifies:
   1. Kernel sandbox isolation (--network=none, non-root, RO rootfs, RO fb.shm & audio.shm, private PID)
   2. Offline Rust compilation speed & native execution reading fb.shm + audio.shm + input.sock
@@ -14,6 +14,7 @@ Verifies:
 
 from __future__ import annotations
 
+import errno
 import json
 import math
 import os
@@ -36,18 +37,20 @@ def check_isolation() -> dict:
     res["uid"] = os.getuid()
     res["is_non_root"] = os.getuid() != 0
 
+    native = "GETHERE_INPUT_FD" in os.environ
     try:
-        Path("/etc/.gethere_ro_test").write_text("x")
+        Path("/.gethere_ro_test" if native else "/etc/.gethere_ro_test").write_text("x")
         res["rootfs_readonly"] = False
     except OSError:
         res["rootfs_readonly"] = True
 
     try:
-        s = socket.create_connection(("1.1.1.1", 443), timeout=1.5)
+        # Native denies socket creation. No external address is needed for this check.
+        s = socket.socket() if native else socket.create_connection(("1.1.1.1", 443), timeout=1.5)
         s.close()
         res["network_isolated"] = False
-    except OSError:
-        res["network_isolated"] = True
+    except OSError as exc:
+        res["network_isolated"] = not native or exc.errno == errno.EPERM
 
     try:
         fd = os.open("/run/gethere/ipc/fb.shm", os.O_RDWR)
@@ -63,6 +66,9 @@ def check_isolation() -> dict:
     except OSError:
         res["audio_shm_readonly"] = True
 
+    if native:
+        res["mc_hidden_from_proc"] = not Path("/proc").exists()
+        return res
     proc_names = []
     for entry in os.listdir("/proc"):
         if entry.isdigit():
@@ -82,11 +88,15 @@ def check_offline_rust() -> dict:
         shutil.rmtree(ws_rust)
     shutil.copytree("/opt/sandbox_kit/rust_template", ws_rust)
     main_rs = ws_rust / "src" / "main.rs"
+    # The native template is installed read-only. Modify only our private copy.
+    if "GETHERE_INPUT_FD" in os.environ:
+        main_rs.chmod(0o600)
     main_rs.write_text(main_rs.read_text() + "\n// rebuild check\n")
 
     t0 = time.monotonic()
     cp = subprocess.run(
         ["cargo", "build", "--release", "--offline"],
+        check=False,
         cwd=str(ws_rust),
         capture_output=True,
         text=True,
@@ -95,13 +105,24 @@ def check_offline_rust() -> dict:
     if cp.returncode != 0:
         return {"ok": False, "build_s": build_s, "stderr": cp.stderr[-500:]}
 
+    # Only the device test needs the connected native channel, never the compiler.
+    input_fd = os.environ.get("GETHERE_INPUT_FD")
     rp = subprocess.run(
         [str(ws_rust / "target" / "release" / "gethere_agent_bin")],
+        check=False,
         capture_output=True,
         text=True,
+        pass_fds=(int(input_fd),) if input_fd is not None else (),
     )
+    ok = rp.returncode == 0 and "RUST_SANDBOX_OK" in rp.stdout
+    if input_fd is not None:
+        try:
+            reply = json.loads(rp.stdout.partition(" ping=")[2])
+            ok = ok and isinstance(reply, dict) and reply.get("ok") is True
+        except ValueError:
+            ok = False
     return {
-        "ok": rp.returncode == 0 and "RUST_SANDBOX_OK" in rp.stdout,
+        "ok": ok,
         "build_s": build_s,
         "stdout": rp.stdout.strip(),
         "stderr": rp.stderr.strip()[:200],
@@ -188,6 +209,15 @@ def _has_survival_hud(rgb: np.ndarray) -> int:
     return int(mask.sum())
 
 
+def _outlined_hearts(rgb: np.ndarray) -> int:
+    """Use the native launcher's scale-3 heart positions even against red scenery."""
+    centers = rgb[613, 379:619:24]
+    red = (centers[:, 0] > 180) & (centers[:, 1:].max(axis=1) < 60)
+    left = rgb[613, 367:607:24].max(axis=1) < 45
+    bottom = rgb[628, 379:619:24].max(axis=1) < 45
+    return int((red & left & bottom).sum())
+
+
 def wait_for_world_render(cli: GetHereClient, timeout_s: float = 90.0) -> dict:
     """Wait until vanilla MC finishes Mojang splash & 'Loading terrain...' and enters live Survival gameplay."""
     t0 = time.monotonic()
@@ -203,11 +233,16 @@ def wait_for_world_render(cli: GetHereClient, timeout_s: float = 90.0) -> dict:
             "new_frame_seq": hdr["new_frame_seq"],
             "heart_red_px": heart_px,
         }
-        if 150 <= heart_px <= 6000:
+        if "GETHERE_INPUT_FD" in os.environ:
+            last_info["outlined_hearts"] = _outlined_hearts(rgb)
+            ready = last_info["outlined_hearts"] >= 6
+        else:
+            ready = 150 <= heart_px <= 6000
+        if ready:
             # Let initial spawn chunk meshes settle before recording baseline & steady-state FPS
             settle_s = float(os.environ.get("GETHERE_SETTLE_S", "10.0"))
             time.sleep(settle_s)
-            hdr2, rgb2 = cli.read_frame_rgb()
+            _, rgb2 = cli.read_frame_rgb()
             Image.fromarray(rgb2).save("/workspace/verify_spawn.png")
             last_info["ready"] = True
             last_info["settle_elapsed_s"] = round(time.monotonic() - t0, 2)

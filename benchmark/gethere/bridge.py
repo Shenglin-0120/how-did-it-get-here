@@ -21,7 +21,7 @@ COMMAND_LIMIT = 128 * 1024 - 1
 # JSON may encode each control character as six ASCII bytes.
 REQUEST_LIMIT = 6 * (COMMAND_LIMIT + 2048) + 4096
 
-# This code runs entirely under uid 10001 inside the offline agent. It has no
+# This code runs under the offline sandbox UID. It has no
 # access to credentials, the host clock file, game internals, logs or the judge.
 IMAGE = r"""
 import mmap,struct,sys,io
@@ -74,8 +74,8 @@ class Handler(socketserver.StreamRequestHandler):
 class Bridge(socketserver.ThreadingUnixStreamServer):
     daemon_threads = True
 
-    def __init__(self, path, agent, deadline, log, journal):
-        self.cmd = [
+    def __init__(self, path, agent, deadline, log, journal, *, command=None, owner=1001):
+        self.cmd = command if command is not None else [
             "docker",
             "exec",
             "--user",
@@ -102,7 +102,7 @@ class Bridge(socketserver.ThreadingUnixStreamServer):
         self.last = 0
         super().__init__(str(path), Handler)
         if os.geteuid() == 0:
-            os.chown(path, 1001, 1001)
+            os.chown(path, owner, owner)
         os.chmod(path, 0o600)
         threading.Thread(target=self.serve_forever, args=(0.05,), daemon=True).start()
 

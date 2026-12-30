@@ -1,7 +1,7 @@
 # Agent adapters
 
-The runner owns the clock, world, judge and checkpoints. Each CLI runs in a
-disposable container and reaches the offline sandbox through one MCP tool,
+The runner owns the clock, world, judge and checkpoints. By default each CLI runs in a
+disposable Docker container and reaches the offline sandbox through one MCP tool,
 `gethere.console`. The two workspaces are separate. The `smoke` fixture uses
 no account or model.
 
@@ -54,6 +54,19 @@ Check the provider's context and output limits before deploying a custom model.
 If they differ from the CLI defaults, set `context_window` and
 `max_output_tokens` (positive token counts) under `dsh`. Explicit overrides
 appear in `adapter.json`. Request events record the actual `max_tokens` sent.
+
+## Linux Native
+
+The [single-trial backend](../../RUNTIME.md#linux-native) runs Codex, dsh or agy
+under a private Linux UID. Set `credential_path` or `home` explicitly. The
+operator copies only the selected login into a temporary read-only file in
+`/dev/shm`. The CLI gets a separate temporary home. No devbox is used.
+
+The default `binary` paths are `/usr/local/bin/codex` (with its matching
+`codex-code-mode-host` alongside), `/opt/dsh` and `/usr/local/bin/agy`.
+The default `python` is `/opt/venv/bin/python3`. Install these programs
+and their dependencies in directories accessible to the CLI UID. Keep the
+original login private. The proxy and model settings above still apply.
 
 ## Checks and traces
 

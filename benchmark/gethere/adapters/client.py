@@ -1,4 +1,4 @@
-"""Trusted, single-use CLI entry point inside a disposable front-end container.
+"""Trusted, single-use CLI entry point with a disposable profile.
 
 Only fixed event classes and numeric usage leave the container. Never forward
 provider messages, generated text, shell output or authentication diagnostics.
@@ -18,7 +18,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
 MCP = ROOT / "mcp_stdio.py"
-MCP_READY = Path("/tmp/gethere-mcp-ready")
+MCP_READY = Path(os.getenv("TMPDIR", "/tmp")) / "gethere-mcp-ready"
 LOCK = threading.Lock()
 COUNTERS = frozenset(
     "input_tokens cached_input_tokens cache_write_input_tokens output_tokens reasoning_output_tokens "
@@ -330,13 +330,15 @@ def prepare(name, model, deadline, budget, prompt, cleanup):
         cleanup.callback(done.set)
 
     env = os.environ.copy()
+    login = Path(env.pop("GETHERE_LOGIN", "/run/login"))
+    binary = env.pop("GETHERE_CLI", None)
     if name == "agy":
         cli = home / ".gemini/antigravity-cli"
         cfg = home / ".gemini/config"
         cli.mkdir(parents=True)
         cfg.mkdir()
         (cfg / ".migrated").touch()
-        (cli / "antigravity-oauth-token-unified").symlink_to("/run/login")
+        (cli / "antigravity-oauth-token-unified").symlink_to(login)
         (cli / "antigravity-oauth-token-unified-session").touch()
         server = dict(
             command=sys.executable,
@@ -346,20 +348,23 @@ def prepare(name, model, deadline, budget, prompt, cleanup):
         )
         (cfg / "mcp_config.json").write_text(json.dumps({"mcpServers": {"gethere": server}}))
         cmd = agy_command(model, prompt, budget)
+        if binary:
+            cmd[0] = binary
         watch(watch_agy, cli / "cli.log")
     elif name == "codex":
         cfg = home / ".codex"
         cfg.mkdir()
-        (cfg / "auth.json").symlink_to("/run/login")
+        (cfg / "auth.json").symlink_to(login)
         env["CODEX_HOME"] = str(cfg)
         env["RUST_LOG"] = "error,codex_otel.trace_safe=info"
         cmd = codex_command(model, prompt, budget, deadline)
     elif name == "dsh":
-        sys.path.insert(0, str(ROOT))
+        sys.path.insert(0, env.pop("GETHERE_MODULES", str(ROOT)))
         from dsh_config import make_config
         from route import open_route
 
-        route = open_route(deadline, model, emit)
+        ca = Path(env.pop("GETHERE_CA", "/run/ca.pem"))
+        route = open_route(deadline, model, emit, login=login, ca=ca)
         url = f"http://127.0.0.1:{route.server_port}"
         cleanup.callback(route.server_close)
         cleanup.callback(route.shutdown)
@@ -371,6 +376,7 @@ def prepare(name, model, deadline, budget, prompt, cleanup):
             url,
             MCP,
             ready_marker=MCP_READY,
+            python=sys.executable,
             budget_s=budget,
             deadline_ns=deadline,
             **json.loads(env.pop("GETHERE_DSH_LIMITS", "{}")),
@@ -384,10 +390,11 @@ def prepare(name, model, deadline, budget, prompt, cleanup):
             LANG="C.UTF-8",
             USER="agent",
         )
-        env["PATH"] = "/opt/dsh/runtime/bin:" + env["PATH"]
+        bundle = Path(binary or "/opt/dsh")
+        env["PATH"] = str(bundle / "runtime/bin") + ":" + env["PATH"]
         cmd = [
-            "/opt/dsh/runtime/bin/node",
-            "/opt/dsh/node_modules/@deepseek-ai/dsh/lib/bin.js",
+            str(bundle / "runtime/bin/node"),
+            str(bundle / "node_modules/@deepseek-ai/dsh/lib/bin.js"),
             "--profile",
             "headless",
             "--patch",

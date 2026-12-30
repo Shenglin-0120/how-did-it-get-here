@@ -432,7 +432,30 @@ static void handle_command(Display *dpy, int client_fd, const char *line, FILE *
     write_resp(client_fd, resp);
 }
 
+/* Trusted launcher only, never exposed on the input socket. Let SDL release
+ * its EGL context on the render thread before terminating the JVM. */
+static int close_window(void) {
+    Display *dpy = XOpenDisplay(NULL);
+    if (!dpy) return 1;
+    Window window;
+    int revert, sent = 0;
+    XGetInputFocus(dpy, &window, &revert);
+    if (window != None && window != PointerRoot && window != DefaultRootWindow(dpy)) {
+        XEvent event = {0};
+        event.xclient.type = ClientMessage;
+        event.xclient.window = window;
+        event.xclient.message_type = XInternAtom(dpy, "WM_PROTOCOLS", False);
+        event.xclient.format = 32;
+        event.xclient.data.l[0] = XInternAtom(dpy, "WM_DELETE_WINDOW", False);
+        event.xclient.data.l[1] = CurrentTime;
+        sent = XSendEvent(dpy, window, False, NoEventMask, &event);
+    }
+    XCloseDisplay(dpy);
+    return sent ? 0 : 1;
+}
+
 int main(int argc, char **argv) {
+    if (argc == 2 && !strcmp(argv[1], "--close-window")) return close_window();
     const char *display_name = getenv("DISPLAY");
     const char *sock_path = NULL;
     const char *audit_path = NULL;

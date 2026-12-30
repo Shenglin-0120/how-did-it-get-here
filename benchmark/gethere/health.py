@@ -105,7 +105,7 @@ class Monitor:
             audio = tail(self.tel / "audio_perf.jsonl")
             free = shutil.disk_usage(self.tel).free
             err = passive_issue(now, cap, audio, free, self.policy)
-            if self.samples % 5 == 0:
+            if self.containers and self.samples % 5 == 0:
                 try:
                     state = subprocess.check_output(
                         ["docker", "inspect", "--format", "{{.State.Running}}", *self.containers],
