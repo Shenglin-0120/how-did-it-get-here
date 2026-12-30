@@ -12,6 +12,7 @@ import sys
 import tempfile
 import threading
 import time
+import tomllib
 import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
@@ -222,7 +223,7 @@ class TestAdapters(unittest.TestCase):
         marker = self.root / "ready"
         raw = json.dumps({"id": 1, "method": "tools/list"}).encode()
         init = json.dumps({"id": 0, "method": "initialize"}).encode()
-        cmd = [sys.executable, "-I", "-B", mcp_stdio.__file__, str(marker)]
+        cmd = [sys.executable, "-I", "-B", mcp_stdio.__file__, str(marker), str(client.now() + 10**10)]
         subprocess.check_output(cmd, input=init)
         self.assertFalse(marker.exists())
         done = threading.Event()
@@ -270,13 +271,16 @@ class TestAdapters(unittest.TestCase):
                 child.stderr = io.BytesIO()
                 if expected == "service_error" and name != "agy":
                     child.stdout = [b'{"type":"error","message":"HTTP 429"}']
-                client.main(name, "fixture", client.now() + int(60e9), 60, "sample")
+                deadline = client.now() + 60 * 10**9
+                client.main(name, "fixture", deadline, 60, "sample")
 
             cmd = popen.call_args.args[0]
             self.assertEqual(cmd[-1], "sample")
             options = popen.call_args.kwargs
             if name == "codex":
                 self.assertIn(str(marker), " ".join(cmd))
+                self.assertIn(str(deadline), " ".join(cmd))
+                self.assertIn("tool_timeout_sec=60", " ".join(cmd))
                 self.assertIn("--ephemeral", cmd)
                 self.assertIn("otel.log_user_prompt=false", cmd)
                 self.assertEqual(options["env"]["RUST_LOG"], "error,codex_otel.trace_safe=info")
@@ -285,7 +289,14 @@ class TestAdapters(unittest.TestCase):
                 self.assertEqual(options["env"]["RUST_LOG"], "warn")
                 self.assertEqual(options["stderr"], subprocess.STDOUT)
                 cfg = ".dsh/gethere.patch.json" if name == "dsh" else ".gemini/config/mcp_config.json"
-                self.assertIn(str(marker), (home / cfg).read_text())
+                data = json.loads((home / cfg).read_text())
+                if name == "agy":
+                    mcp = data["mcpServers"]["gethere"]
+                    self.assertEqual(mcp["timeoutSeconds"], 60)
+                else:
+                    mcp = next(row["insert"][0]["config"] for row in data if "insert" in row)
+                    self.assertEqual(mcp["toolCallTimeoutMs"], 60_000)
+                self.assertEqual(mcp["args"][-2:], [str(marker), str(deadline)])
             adapter = create_adapter(name, config={}, stage=home, logs=home)
             adapter.proc = Mock(stdout=io.BytesIO(output.getvalue().encode()))
             adapter._pump()
@@ -302,18 +313,45 @@ class TestAdapters(unittest.TestCase):
 
     def test_prompt_and_enabled_tools(self):
         prompt = "Complete the Minecraft advancement “Hot Stuff”."
-        for cmd in [client.codex_command("model", prompt), client.agy_command("model", prompt, 10800)]:
+        codex = client.codex_command(host.DEFAULT_MODELS["codex"], prompt, 10800, 123456789)
+        agy = client.agy_command(host.DEFAULT_MODELS["agy"], prompt, 10800)
+        self.assertNotIn("model_reasoning_effort", " ".join(codex))
+        cfg = next(arg for arg in codex if arg.startswith("mcp_servers.gethere="))
+        server = tomllib.loads(cfg)["mcp_servers"]["gethere"]
+        self.assertEqual(server["tool_timeout_sec"], 10800)
+        self.assertEqual(server["args"][-2:], [str(client.MCP_READY), "123456789"])
+        self.assertNotIn("--effort", agy)
+        self.assertEqual(agy[agy.index("--model") + 1], "gemini-4-neon")
+        for cmd in [codex, agy]:
             self.assertEqual(cmd[-1], prompt)
             self.assertFalse(any("F3" in arg or "mine_iron" in arg for arg in cmd))
         profile = make_config(
-            self.root / "dsh", "m", "http://127.0.0.1:1234", Path("/bridge/mcp_stdio.py")
+            self.root / "dsh",
+            "m",
+            "http://127.0.0.1:1234",
+            Path("/bridge/mcp_stdio.py"),
+            budget_s=10800,
+            deadline_ns=123456789,
+            ready_marker=self.root / "ready",
         )
         rows = json.loads(profile.read_text())
         self.assertEqual(
             next(x["config"]["allow"] for x in rows if x.get("id") == "tool-registry-native"),
-            ["mcp__gethere__console"],
+            ["mcp__gethere__console", "todo_write", "get_goal", "create_goal", "update_goal"],
         )
         self.assertTrue(next(x["disabled"] for x in rows if x.get("id") == "tool-bash"))
+        for key in (
+            "maxTokens",
+            "contextWindow",
+            "effort",
+            "agent-loop",
+            "system-prompt",
+            "compaction-basic",
+            "repeat-tool-reminder",
+            "retryPolicy",
+            "imagePixelBudget",
+        ):
+            self.assertNotIn(key, profile.read_text())
         req = {"jsonrpc": "2.0", "id": 1, "method": "tools/list"}
         raw = subprocess.check_output(
             [sys.executable, "-I", "-B", mcp_stdio.__file__], input=json.dumps(req).encode() + b"\n"
@@ -321,6 +359,39 @@ class TestAdapters(unittest.TestCase):
         tools = json.loads(raw)["result"]["tools"]
         self.assertEqual([t["name"] for t in tools], ["console"])
         self.assertNotIn("F3", str(tools))
+
+    def test_dsh_optional_deployment_limits(self):
+        opts = {"context_window": 300000, "max_output_tokens": 64000}
+        self.assertEqual(host._dsh_limits({}), {})
+        for bad in (0, -1, 0.5, True, "8192", 300000):
+            with self.assertRaises(ValueError):
+                host._dsh_limits(dict(opts, max_output_tokens=bad))
+        args = host._base_cmd(
+            "dsh",
+            opts,
+            self.root,
+            "cli",
+            "image",
+            {"cli": self.root, "login": self.root / "login"},
+            "box",
+        )
+        raw = next(x.split("=", 1)[1] for x in args if x.startswith("GETHERE_DSH_LIMITS="))
+        profile = make_config(
+            self.root / "dsh",
+            "m",
+            "http://127.0.0.1:1234",
+            Path("/bridge/mcp_stdio.py"),
+            budget_s=10800,
+            deadline_ns=123456789,
+            ready_marker=self.root / "ready",
+            **json.loads(raw),
+        )
+        rows = json.loads(profile.read_text())
+        cfg = next(x["config"] for x in rows if x.get("id") == "llm-deepseek")
+        self.assertEqual(cfg["models"][0]["contextWindow"], 300000)
+        self.assertEqual(cfg["models"][0]["maxTokens"], 64000)
+        summary = next(x["config"] for x in rows if x.get("id") == "compaction-basic")
+        self.assertEqual(summary, {"maxTokens": 64000})
 
     def test_cli_redaction_and_retry_detection(self):
         output = io.StringIO()
@@ -508,42 +579,66 @@ class TestAdapters(unittest.TestCase):
         trunc.status, trunc.getheader = 200, fake.getheader
         quota = io.BytesIO()
         quota.status = 429
+        bad_gateway = io.BytesIO(b"secret upstream error")
+        bad_gateway.status = 502
         with (
             patch.object(route, "credentials", return_value=("mock.invalid", 8443, "secret", None)),
             patch.object(route.http.client, "HTTPSConnection") as upstream,
         ):
-            upstream.return_value.getresponse.side_effect = [fake, plain, trunc, quota, TimeoutError()]
-            server = route.open_route(route.now() + int(5e9), "model", event)
+            upstream.return_value.getresponse.side_effect = [
+                fake,
+                plain,
+                trunc,
+                quota,
+                bad_gateway,
+                TimeoutError(),
+            ]
+            server = route.open_route(route.now() + 10800 * 10**9, "model", event)
             with server:
                 try:
-                    for idx, status in enumerate((200, 200, 200, 429, 502)):
+                    for idx, status in enumerate((200, 200, 200, 429, 502, 502)):
                         c = http.client.HTTPConnection("127.0.0.1", server.server_port, timeout=3)
                         req = {
                             "model": "model",
                             "stream": idx != 1,
-                            "max_tokens": 8192 if idx == 0 else "secret",
-                            "tools": [{"name": "mcp__gethere__console"}, {"name": "bash"}],
+                            "max_tokens": (8192, 256000)[idx] if idx < 2 else "secret",
+                            "tools": [
+                                {"name": "mcp__gethere__console"},
+                                {"name": "bash"},
+                                {"name": "todo_write"},
+                            ],
                         }
                         c.request("POST", "/v1/messages", json.dumps(req), {"x-api-key": server.ticket})
                         res = c.getresponse()
-                        res.read()
+                        body = res.read()
                         self.assertEqual(res.status, status)
                         c.close()
-                    upstream.assert_called_with("mock.invalid", 8443, timeout=150, context=None)
+                        if idx == 1:
+                            forwarded = json.loads(
+                                upstream.return_value.request.call_args.kwargs["body"]
+                            )
+                            self.assertEqual(forwarded["max_tokens"], 256000)
+                            self.assertFalse(any(e["kind"] == "service_error" for e in events))
+                        if status == 502:
+                            self.assertNotIn(b"secret", body)
+                    self.assertEqual(upstream.call_args.args, ("mock.invalid", 8443))
+                    self.assertAlmostEqual(upstream.call_args.kwargs["timeout"], 10800, delta=5)
                     forwarded = json.loads(upstream.return_value.request.call_args.kwargs["body"])
-                    self.assertEqual(forwarded["tools"], [{"name": "mcp__gethere__console"}])
+                    self.assertEqual(
+                        forwarded["tools"], [{"name": "mcp__gethere__console"}, {"name": "todo_write"}]
+                    )
                 finally:
                     server.shutdown()
         self.assertNotIn("secret", str(events))
         requests = [e for e in events if e["kind"] == "request"]
         responses = [e for e in events if e["kind"] == "response"]
-        self.assertEqual([e["max_tokens"] for e in requests[:2]], [8192, None])
+        self.assertEqual([e["max_tokens"] for e in requests[:3]], [8192, 256000, None])
         self.assertEqual([e["stop_reason"] for e in responses[:2]], ["max_tokens", None])
         self.assertTrue(responses[0]["complete"])
         self.assertEqual(responses[0]["usage"]["output_tokens"], 8192)
         self.assertEqual(
             [x["reason"] for x in events if x["kind"] == "service_error"],
-            ["stream_incomplete", "http_429", "TimeoutError"],
+            ["stream_incomplete", "http_429", "http_502", "TimeoutError"],
         )
 
     def test_smoke_reuses_counter_and_ignores_instructions(self):

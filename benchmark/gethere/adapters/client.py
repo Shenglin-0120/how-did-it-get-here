@@ -272,11 +272,13 @@ def cli_line(name, raw):
             emit("service_error" if kind else "cli_error", reason=kind or "cli", source="cli")
 
 
-def codex_command(model, prompt):
+def codex_command(model, prompt, budget, deadline):
+    args = ["-I", "-B", "-u", str(MCP), str(MCP_READY), str(deadline)]
     cfg = (
-        'mcp_servers.gethere={command="/usr/bin/python3",'
-        f'args=["-I","-B","-u","/bridge/mcp_stdio.py","{MCP_READY}"],'
-        'required=true,default_tools_approval_mode="approve",startup_timeout_sec=12,tool_timeout_sec=115}'
+        f"mcp_servers.gethere={{command={json.dumps(sys.executable, ensure_ascii=False)},"
+        f"args={json.dumps(args, ensure_ascii=False, separators=(',', ':'))},"
+        'required=true,default_tools_approval_mode="approve",startup_timeout_sec=12,'
+        f"tool_timeout_sec={budget}}}"
     )
     cmd = [
         str(ROOT / "codex"),
@@ -294,8 +296,6 @@ def codex_command(model, prompt):
         "--json",
         "--model",
         model,
-        "-c",
-        'model_reasoning_effort="medium"',
         "-c",
         'web_search="disabled"',
         "-c",
@@ -368,9 +368,10 @@ def main(name, model, deadline, budget, prompt):
         MCP_config = {
             "mcpServers": {
                 "gethere": {
-                    "command": "/usr/bin/python3",
-                    "args": ["-I", "-B", "-u", str(MCP), str(MCP_READY)],
+                    "command": sys.executable,
+                    "args": ["-I", "-B", "-u", str(MCP), str(MCP_READY), str(deadline)],
                     "enabledTools": ["console"],
+                    "timeoutSeconds": budget,
                 }
             }
         }
@@ -383,7 +384,7 @@ def main(name, model, deadline, budget, prompt):
         (cfg / "auth.json").symlink_to("/run/login")
         env["CODEX_HOME"] = str(cfg)
         env["RUST_LOG"] = "error,codex_otel.trace_safe=info"
-        cmd = codex_command(model, prompt)
+        cmd = codex_command(model, prompt, budget, deadline)
     elif name == "dsh":
         sys.path.insert(0, str(ROOT))
         from dsh_config import make_config
@@ -392,7 +393,16 @@ def main(name, model, deadline, budget, prompt):
         route = open_route(deadline, model, emit)
         url = f"http://127.0.0.1:{route.server_port}"
         profile = home / ".dsh"
-        overlay = make_config(profile, model, url, MCP, ready_marker=MCP_READY)
+        overlay = make_config(
+            profile,
+            model,
+            url,
+            MCP,
+            ready_marker=MCP_READY,
+            budget_s=budget,
+            deadline_ns=deadline,
+            **json.loads(env.pop("GETHERE_DSH_LIMITS", "{}")),
+        )
         env.update(
             DSH_HOME=str(profile),
             DEEPSEEK_API_KEY=route.ticket,

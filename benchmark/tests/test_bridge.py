@@ -3,13 +3,16 @@
 import hashlib
 import json
 import struct
+import sys
 import tempfile
+import time
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from unittest.mock import patch
 
-from gethere.adapters.mcp_stdio import call
-from gethere.bridge import OUTPUT_LIMIT, Bridge
+from gethere.adapters.mcp_stdio import call, tools
+from gethere.bridge import COMMAND_LIMIT, OUTPUT_LIMIT, Bridge
 from gethere.evidence import Journal
 from gethere.match_clock import mono_ns
 
@@ -56,6 +59,78 @@ class BridgeTests(unittest.TestCase):
         self.assertEqual(row["png_sha256"], hashlib.sha256(png).hexdigest())
         self.assertEqual(self.check_text(2, screen)["frame_seq"], 44)
         self.assertFalse((self.bridge.archive / "00002.sh").exists())
+
+    def test_command_timeout_uses_remaining_budget_or_shorter_request(self):
+        timeout = tools[0]["inputSchema"]["properties"]["timeout_s"]
+        self.assertNotIn("maximum", timeout)
+        self.bridge.deadline = mono_ns() + 300 * 10**9
+        with patch.object(self.bridge, "execute", return_value=(0, b"")) as execute:
+            for args in ({}, {"timeout_s": 180}, {"timeout_s": 500}):
+                call({"command": "run", **args}, self.socket, deadline_ns=self.bridge.deadline)
+                argv, seconds, _ = execute.call_args.args
+                self.assertAlmostEqual(float(argv[3]), seconds)
+                self.assertAlmostEqual(seconds, min(args.get("timeout_s", 300), 300), delta=2)
+            for bad in (0, -1, 1.5, True, None, "60"):
+                self.assertTrue(call({"command": "run", "timeout_s": bad}, self.socket)["isError"])
+            self.assertEqual(execute.call_count, 3)
+
+    def test_command_limit_is_in_bytes_before_json_escaping(self):
+        cmd = "界" + "\n" * (COMMAND_LIMIT - 3)
+        with patch.object(self.bridge, "execute", return_value=(0, b"")) as execute:
+            call({"command": cmd}, self.socket)
+            self.assertEqual(execute.call_args.args[0][-1], cmd)
+            for bad in (cmd + "a", "echo\0x"):
+                self.assertTrue(call({"command": bad}, self.socket)["isError"])
+            self.assertEqual(execute.call_count, 1)
+
+    def test_truncation_drains_both_streams_and_preserves_exit_code(self):
+        # A local fixture replaces docker exec. The model command stays inert argv.
+        for i, status in enumerate((0, 7), 1):
+            self.bridge.cmd = [
+                sys.executable,
+                "-I",
+                "-B",
+                "-c",
+                (
+                    f"import sys; sys.stdout.buffer.write(b'x' * {OUTPUT_LIMIT}); sys.stdout.flush(); "
+                    f"sys.stderr.buffer.write(b'y' * 1000000); sys.exit({status})"
+                ),
+            ]
+            result = call({"command": "fixture"}, self.socket)
+            self.assertEqual(self.check_text(i, result, True)["exit"], status)
+            expected = "x" * OUTPUT_LIMIT + "\n[truncated at output limit]"
+            self.assertTrue(result["content"][0]["text"].endswith(expected))
+
+    def test_early_stop_releases_a_silent_command(self):
+        started = self.root / "started"
+        self.bridge.cmd = [
+            sys.executable,
+            "-I",
+            "-B",
+            "-c",
+            "import pathlib, sys, time; pathlib.Path(sys.argv[1]).touch(); time.sleep(8)",
+            str(started),
+        ]
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            pending = pool.submit(call, {"command": "fixture"}, self.socket)
+            limit = time.monotonic() + 2
+            while not started.exists() and time.monotonic() < limit:
+                time.sleep(0.01)
+            self.assertTrue(started.exists())
+            self.bridge.closed = True
+            self.assertTrue(pending.result(timeout=2)["isError"])
+            self.bridge.close()
+
+    def test_deadline_cancels_even_without_output(self):
+        self.bridge.cmd = [sys.executable, "-I", "-B", "-c", "import time; time.sleep(8)"]
+        self.bridge.deadline = mono_ns() + 200_000_000
+        reply = call({"command": "fixture"}, self.socket, deadline_ns=self.bridge.deadline)
+        self.assertTrue(reply["isError"])
+        self.assertIn("TimeoutError", reply["content"][0]["text"])
+        row = self.check_text(1, reply)
+        self.assertIsNone(row["exit"])
+        self.assertEqual(row["error"], "TimeoutError")
+        self.assertLess(mono_ns() - self.bridge.deadline, 2 * 10**9)
 
     def test_truncation_image_error_and_sanitized_exception(self):
         long_output = b"x" * OUTPUT_LIMIT + b"\n[truncated at output limit]"

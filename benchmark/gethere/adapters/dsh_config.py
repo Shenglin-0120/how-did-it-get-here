@@ -4,23 +4,37 @@ import json
 from pathlib import Path
 from urllib.parse import urlsplit
 
+# Planning stays inside the session. Only the console can affect the game.
+TOOLS = ("mcp__gethere__console", "todo_write", "get_goal", "create_goal", "update_goal")
+
 _NO = """
 fs-sandbox working-directory session-environment
 tool-plugin-manager plugin-manager session-log-deepseek session-title-llm
 plugin-package-inventory-deepseek llm-pi-ai working-directory-context
 otel session-telemetry-otel cli-account shell-env
 tool-bash tool-pwsh tool-jobs tool-fs tool-fs-search agent-instructions
-skill skill-filesystem tool-skill upstream-skills command-feedback
-goal goal-round-driver command-goal plan-mode subagent agent-team
+skill skill-filesystem tool-skill upstream-skills
+subagent agent-team
 tool-agent-team subagent-spawn-in-process subagent-fork-in-process
 tool-subagent-control tool-subagent tool-subagent-fork ptc-runtime
-tool-todo tool-goal repeat-tool-reminder web web-search-deepseek
+web web-search-deepseek
 web-deepseek-api web-fetch-http tool-web mcp-resources tool-registry-ptc
 llm-deepseek-account
 """.split()
 
 
-def make_config(profile_root, model, base_url, mcp_script, context_window=131072, *, ready_marker=None):
+def make_config(
+    profile_root,
+    model,
+    base_url,
+    mcp_script,
+    *,
+    budget_s,
+    deadline_ns,
+    ready_marker,
+    context_window=None,
+    max_output_tokens=None,
+):
     root = Path(profile_root).resolve()
     root.mkdir(mode=0o700, parents=True, exist_ok=True)
     target = root / "gethere.patch.json"
@@ -29,55 +43,25 @@ def make_config(profile_root, model, base_url, mcp_script, context_window=131072
         raise ValueError("Only the host loopback adapter is permitted")
     if not Path(mcp_script).is_absolute():
         raise ValueError("MCP entrypoint must be absolute")
-    args = ["-I", "-B", "-u", str(mcp_script)]
-    if ready_marker is not None:
-        args.append(str(ready_marker))
+    args = ["-I", "-B", "-u", str(mcp_script), str(ready_marker), str(deadline_ns)]
+    catalog = {"id": model, "name": model, "inputModalities": ["text", "image"]}
+    if context_window is not None:
+        catalog["contextWindow"] = context_window
     rows = [{"id": key, "disabled": True} for key in _NO]
+    if max_output_tokens is not None:
+        catalog["maxTokens"] = max_output_tokens
+        # DSH 0.4 requests up to 65,536 tokens for summaries independently of the catalog.
+        if max_output_tokens < 65536:
+            rows.append({"id": "compaction-basic", "config": {"maxTokens": max_output_tokens}})
     rows += [
         {"id": "agent-default-model", "config": {"provider": "deepseek-official", "model": model}},
-        {
-            "id": "system-prompt",
-            "config": {
-                "includeRuntimeContext": False,
-                "includeHarnessIdentity": False,
-                "personaPrefix": "",
-                "personaSuffix": "",
-            },
-        },
-        {"id": "compaction-basic", "config": {"maxTokens": 8192, "minSummaryTokens": 2048}},
-        {"id": "agent-loop", "config": {"maxParallelToolCalls": 1}},
-        {"id": "tool-registry-native", "config": {"allow": ["mcp__gethere__console"]}},
+        {"id": "tool-registry-native", "config": {"allow": list(TOOLS)}},
         {
             "id": "llm-deepseek",
             "config": {
                 "baseURL": base_url.rstrip("/"),
                 "apiKeyEnv": "DEEPSEEK_API_KEY",
-                "retryPolicy": {
-                    "mode": "normal",
-                    "maxRetries": 2,
-                    "retryableCodes": [
-                        "EMPTY_RESPONSE",
-                        "RATE_LIMIT",
-                        "SERVER",
-                        "TIMEOUT",
-                        "TRANSPORT",
-                        "STREAM_CLOSED",
-                    ],
-                    "backoff": {"initialDelayMs": 1000, "maxDelayMs": 3000, "jitterRatio": 0.2},
-                },
-                "filesApiTimeoutMs": 1500,
-                "fileUploadMaxRetries": 0,
-                "maxTokens": 8192,
-                "models": [
-                    {
-                        "id": model,
-                        "name": model,
-                        "inputModalities": ["text", "image"],
-                        "contextWindow": context_window,
-                        "maxTokens": 8192,
-                        "imagePixelBudget": 921600,
-                    }
-                ],
+                "models": [catalog],
             },
         },
         {
@@ -91,7 +75,7 @@ def make_config(profile_root, model, base_url, mcp_script, context_window=131072
                         "command": "/usr/bin/python3",
                         "args": args,
                         "toolLoading": "eager",
-                        "toolCallTimeoutMs": 110000,
+                        "toolCallTimeoutMs": budget_s * 1000,
                         "startupTimeoutMs": 12000,
                         "failOnStartupError": True,
                     },

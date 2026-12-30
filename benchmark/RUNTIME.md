@@ -82,6 +82,7 @@ sudo python3 -B -m gethere --base "$DATA" --settings "$SETTINGS" \
 
 - Choose either `--seed` (signed 64-bit decimal, including zero and negatives) or `--world` (a frozen ID). The local route needs only the configured adapter and game cache. Skip the full-study `check` command for this route.
 - Before the trial clock starts, the runner tests performance on DEV42 and prepares the requested survival world. It uses Easy difficulty, respawn radius 0, and a fresh player. The agent receives the same one-sentence advancement prompt on both routes.
+- Console commands can use the remaining trial time. The agent can request a shorter `timeout_s`. A stalled command can consume the rest of the trial. The console returns the first 24,000 bytes of combined output and drains the rest while the command runs.
 - The host caches the unplayed save under `$DATA/seeds/custom/<seed>/`. Even `--seed 42` is separate from DEV42. The runner verifies the template before reuse and plays on a copy. If the cached files change, move the affected directory aside before regenerating it.
 - The result records a world ID such as `seed:1234` and a starting world digest. Read `phase` and `wall_ms` from `status.json`. Local trials have `group=acceptance` and `included=false`. A [continuation](#extend-a-trial) restores the saved attempt directly.
 
@@ -125,6 +126,8 @@ python3 -B -m gethere --base "$DATA" --settings "$SETTINGS" \
 | `INVALID_SERVICE` / `INVALID_CLI` | Excluded attempts. Batch mode allows up to two retries from the original world. Repeated failures can suspend the affected queue. |
 | `REVIEW_REQUIRED` | Early normal exit with zero console calls and no confirmed failure. Review the attempt before proceeding. |
 | `INVALID_ENV` / `INVALID_PROTOCOL` / `CANCELLED` | Excluded. Inspect the batch and host logs before rescheduling. |
+
+A dsh response with `stop_reason=max_tokens` still counts toward usage. The CLI can continue within the remaining time. If a ready CLI exits abnormally after hitting its limit, the runner records `cli_stop_reason` and marks the attempt `INVALID_CLI`. An upstream HTTP 502 or incomplete stream during play triggers `INVALID_SERVICE`. The runner never sends a follow-up prompt to restart a turn.
 
 ## Inspect a run
 

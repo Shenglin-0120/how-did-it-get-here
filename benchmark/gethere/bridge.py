@@ -4,6 +4,7 @@ import base64
 import hashlib
 import json
 import os
+import selectors
 import socketserver
 import struct
 import subprocess as sp
@@ -14,6 +15,11 @@ from pathlib import Path
 from .match_clock import mono_ns as raw_ns
 
 OUTPUT_LIMIT = 24000
+IMAGE_LIMIT = 7900000
+# Linux x86-64 limits each argv entry (including the trailing NUL) to 32 pages.
+COMMAND_LIMIT = 128 * 1024 - 1
+# JSON may encode each control character as six ASCII bytes.
+REQUEST_LIMIT = 6 * (COMMAND_LIMIT + 2048) + 4096
 
 # This code runs entirely under uid 10001 inside the offline agent. It has no
 # access to credentials, the host clock file, game internals, logs or the judge.
@@ -48,9 +54,10 @@ sys.stdout.buffer.write(struct.pack('<QQ', seq, stamp)+buf.getvalue())
 
 class Handler(socketserver.StreamRequestHandler):
     def handle(self):
-        self.connection.settimeout(110)
+        # Bound local socket I/O only. The command has its own match deadline.
+        self.connection.settimeout(10)
         try:
-            args = json.loads(self.rfile.readline(160000))
+            args = json.loads(self.rfile.readline(REQUEST_LIMIT))
             with self.server.lock:
                 result = self.server.action(args)
         except Exception as exc:
@@ -124,21 +131,34 @@ class Bridge(socketserver.ThreadingUnixStreamServer):
         return hashlib.sha256(data).hexdigest()
 
     def execute(self, argv, timeout, n):
-        # Fixed target, user, workdir and argv. Bound output pulled back to host.
-        with sp.Popen(self.cmd + argv, stdout=sp.PIPE, stderr=sp.STDOUT, stdin=sp.DEVNULL) as proc:
-            watchdog = threading.Timer(
-                timeout + 4, lambda: proc.kill() if proc.poll() is None else None
-            )
-            watchdog.daemon = True
-            watchdog.start()
+        # GNU timeout runs inside the sandbox. Allow it to report its exit status
+        # while still enforcing the host clock and prompt cancellation on round end.
+        end = min(self.deadline, raw_ns() + int((timeout + 4) * 1e9))
+        data = bytearray()
+        with (
+            selectors.DefaultSelector() as poll,
+            sp.Popen(self.cmd + argv, stdout=sp.PIPE, stderr=sp.STDOUT, stdin=sp.DEVNULL) as proc,
+        ):
             try:
-                b = proc.stdout.read(n + 1)
-                if len(b) > n:
-                    proc.kill()
-                    return 1, b[:n] + b"\n[truncated at output limit]"
-                return proc.wait(timeout=3), b
+                poll.register(proc.stdout, selectors.EVENT_READ)
+                while not self.closed:
+                    wait = min(0.1, (end - raw_ns()) / 1e9)
+                    if wait <= 0:
+                        break
+                    if not poll.get_map():
+                        try:
+                            return proc.wait(timeout=wait), bytes(data)
+                        except sp.TimeoutExpired:
+                            continue
+                    if poll.select(wait):
+                        chunk = os.read(proc.stdout.fileno(), 65536)
+                        if not chunk:
+                            poll.unregister(proc.stdout)
+                        elif len(data) <= n:
+                            # Keep one overflow byte and drain the rest to EOF.
+                            data.extend(chunk[: n + 1 - len(data)])
+                raise TimeoutError("Console deadline reached")
             finally:
-                watchdog.cancel()
                 if proc.poll() is None:
                     proc.kill()
 
@@ -146,16 +166,19 @@ class Bridge(socketserver.ThreadingUnixStreamServer):
         start = raw_ns()
         if self.closed or start >= self.deadline:
             raise ValueError("Round ended")
-        cmd = args.get("command") or ""
-        path = args.get("image_path") or ""
+        cmd = args.get("command", "")
+        path = args.get("image_path", "")
+        timeout = args.get("timeout_s")
         if (
             not isinstance(cmd, str)
-            or len(cmd.encode()) > 110000
+            or "\0" in cmd
+            or len(cmd.encode()) > COMMAND_LIMIT
             or not isinstance(path, str)
+            or "\0" in path
             or len(path) > 2048
+            or ("timeout_s" in args and (type(timeout) is not int or timeout < 1))
         ):
             raise ValueError("Bad arguments")
-        timeout = max(1, min(90, int(args.get("timeout_s") or 30)))
         capture = bool(path or args.get("screen") or not cmd)
         self.calls += 1
         i = self.calls
@@ -166,20 +189,28 @@ class Bridge(socketserver.ThreadingUnixStreamServer):
             ns=start,
             call_id=i,
             cmd_bytes=len(code),
+            timeout_s=timeout,
             sha256=self._save(i, "sh", code) if code else None,
         )
-        rc, out, pic, png_hash, seq, stamp = 0, "", None, None, None, None
+        rc = None if cmd else 0
+        out, pic, png_hash, seq, stamp = "", None, None, None, None
         truncated = False
         error = None
         try:
             if cmd:
+                remaining = (self.deadline - raw_ns()) / 1e9
+                if self.closed or remaining <= 0:
+                    raise TimeoutError("Round ended")
+                limit = remaining if timeout is None else min(remaining, timeout)
                 rc, b = self.execute(
-                    ["/usr/bin/timeout", "-k", "1", str(timeout), "/bin/bash", "-c", cmd],
-                    timeout,
+                    ["/usr/bin/timeout", "-k", "1", f"{limit:.9f}", "/bin/bash", "-c", cmd],
+                    limit,
                     OUTPUT_LIMIT,
                 )
                 truncated = len(b) > OUTPUT_LIMIT
-                out = b.decode("utf-8", "replace")
+                out = b[:OUTPUT_LIMIT].decode("utf-8", "replace")
+                if truncated:
+                    out += "\n[truncated at output limit]"
                 self.journal.emit("command_exit", call_id=i, exit=rc)
             if capture and not self.closed and raw_ns() < self.deadline:
                 r, b = self.execute(
@@ -195,9 +226,9 @@ class Bridge(socketserver.ThreadingUnixStreamServer):
                         path,
                     ],
                     7,
-                    7900000,
+                    IMAGE_LIMIT,
                 )
-                if not r and b[16:24] == b"\x89PNG\r\n\x1a\n":
+                if not r and len(b) <= IMAGE_LIMIT and b[16:24] == b"\x89PNG\r\n\x1a\n":
                     seq, stamp = struct.unpack_from("<QQ", b)
                     png = b[16:]
                     pic = {
@@ -233,6 +264,7 @@ class Bridge(socketserver.ThreadingUnixStreamServer):
                 left_s=left,
                 has_command=bool(cmd),
                 exit=rc,
+                error=error,
                 picture=pic is not None,
                 cmd_bytes=len(code),
                 frame_seq=seq or None,

@@ -14,6 +14,11 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlsplit
 
+if __package__:
+    from .dsh_config import TOOLS
+else:  # The staged CLI imports siblings directly from /bridge.
+    from dsh_config import TOOLS
+
 
 def now():
     return time.clock_gettime_ns(getattr(time, "CLOCK_MONOTONIC_RAW", time.CLOCK_MONOTONIC))
@@ -99,9 +104,10 @@ class Gate(BaseHTTPRequestHandler):
         ).removeprefix("Bearer ")
         if not hmac.compare_digest(self.server.ticket, received):
             return self.reject(401)
-        if self.finished():
+        remaining = (self.server.deadline - now()) / 1e9
+        if self.server.done.is_set() or remaining <= 0:
             return self.reject(409)
-        self.connection.settimeout(150)
+        self.connection.settimeout(remaining)
         try:
             size = int(self.headers.get("Content-Length", "0"))
             if not 0 < size <= 120 * 1024 * 1024:
@@ -113,7 +119,7 @@ class Gate(BaseHTTPRequestHandler):
         if request.get("model") != gateway.model:
             gateway.emit("protocol_error", reason="unexpected_model")
             return self.reject(400)
-        tools = [t for t in request.get("tools", []) if t.get("name") == "mcp__gethere__console"]
+        tools = [t for t in request.get("tools", []) if t.get("name") in TOOLS]
         if tools:
             request["tools"] = tools
         else:
@@ -131,8 +137,11 @@ class Gate(BaseHTTPRequestHandler):
             size=len(body),
         )
         start = now()
+        remaining = (gateway.deadline - start) / 1e9
+        if remaining <= 0:
+            return self.reject(409)
         conn = http.client.HTTPSConnection(
-            gateway.hostname, gateway.port, timeout=150, context=gateway.ctx
+            gateway.hostname, gateway.port, timeout=remaining, context=gateway.ctx
         )
         status, sent, first, complete, error = 0, False, None, False, None
         stats = {}

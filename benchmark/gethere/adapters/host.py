@@ -20,7 +20,7 @@ from . import FreshOnly, mcp_stdio
 DEFAULT_MODELS = {
     "codex": "gpt-6.3-astra",
     "dsh": "deepseek-v4.1-flash-1214",
-    "agy": "gemini-4-neon-medium",
+    "agy": "gemini-4-neon",
 }
 SRC = Path(__file__).resolve().parent
 CODEX_IN_BOX = (
@@ -119,6 +119,17 @@ def _stage_codex(stage, files, box):
         dest.chmod(0o555)
 
 
+def _dsh_limits(config):
+    """Only override DSH's model catalog when the operator knows the backend limits."""
+    limits = {k: config[k] for k in ("context_window", "max_output_tokens") if k in config}
+    for k, v in limits.items():
+        if type(v) is not int or v < 1:
+            raise ValueError(f"{k} must be a positive integer")
+    if len(limits) == 2 and limits["max_output_tokens"] >= limits["context_window"]:
+        raise ValueError("max_output_tokens must leave room for input")
+    return limits
+
+
 def preflight_cli(name, config):
     """Readiness of local image + binaries. No remote requests or login attempts."""
     model, box, files = _options(name, config)
@@ -150,6 +161,7 @@ def preflight_cli(name, config):
         "image": status[1],
         "auth_verified": False,
         "supports_full_resume": False,
+        **({"model_limits": _dsh_limits(config)} if name == "dsh" else {}),
     }
 
 
@@ -209,6 +221,8 @@ def _remove_container(name):
 def _base_cmd(name, config, stage, cli_name, image, files, box):
     args = _container(stage, cli_name, "container:" + box)
     if name == "dsh":
+        if limits := _dsh_limits(config):
+            args += ["--env", "GETHERE_DSH_LIMITS=" + json.dumps(limits)]
         # DSH materializes native Node modules in a per-UID cache before dlopen.
         # Leave /tmp noexec except this cache in the trusted CLI container only.
         args += [

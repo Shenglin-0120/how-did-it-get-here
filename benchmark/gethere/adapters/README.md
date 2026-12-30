@@ -27,6 +27,9 @@ to credentials. Each adapter has independent settings.
   select a provider model ID. See [host.py](host.py) for the reference IDs.
 - Codex and agy accept an optional `proxy` HTTP(S) origin without credentials.
   GetHere sets no upstream proxy by default.
+- The default model IDs leave reasoning effort to each CLI and provider.
+  An explicit `model` may select an effort level. To continue an older agy
+  run, use the exact model ID recorded in its checkpoint.
 
 | Adapter | Default login relative to home | CLI location |
 | --- | --- | --- |
@@ -45,6 +48,12 @@ For dsh, the gateway reads `env.ANTHROPIC_BASE_URL` and
 `https://provider.example:8443`. The gateway calls `/v1/messages` and verifies
 the server certificate and hostname. It uses the image's trust store unless
 `dsh_ca` points to a PEM CA bundle, mounted read-only at `/run/ca.pem`.
+
+The dsh overlay keeps native planning, compaction, retries and model limits.
+Check the provider's context and output limits before deploying a custom model.
+If they differ from the CLI defaults, set `context_window` and
+`max_output_tokens` (positive token counts) under `dsh`. Explicit overrides
+appear in `adapter.json`. Request events record the actual `max_tokens` sent.
 
 ## Checks and traces
 
