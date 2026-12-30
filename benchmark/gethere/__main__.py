@@ -28,6 +28,7 @@ from .usage import replay
 from .runtime import (
     CANDIDATES,
     MAX_SLOTS,
+    WORLDS,
     Trial,
     plan,
     preflight,
@@ -38,6 +39,7 @@ from .runtime import (
     target_prompt,
     validate_templates,
 )
+from .seed_manager import parse_seed
 
 RETRYABLE = {"INVALID_SERVICE", "INVALID_CLI"}
 
@@ -106,7 +108,14 @@ def parser():
             c.add_argument("--slot", type=int, choices=range(1, MAX_SLOTS + 1), default=1)
         if action == "run":
             c.add_argument("--agent", required=True)
-            c.add_argument("--world", required=True, choices=[f"S{i:02}" for i in range(1, 6)])
+            source = c.add_mutually_exclusive_group(required=True)
+            source.add_argument("--world", choices=sorted(WORLDS), help="Frozen Eval Worlds v1 save")
+            source.add_argument(
+                "--seed",
+                type=parse_seed,
+                metavar="INT64",
+                help="Generate a local survival world from a signed 64-bit integer",
+            )
             c.add_argument("--target", required=True)
             c.add_argument("--budget", type=budget, default=10800)
         if action == "resume":
@@ -459,7 +468,7 @@ def main(argv=None):
             dict(
                 agent=args.agent,
                 target=args.target,
-                world_id=args.world,
+                world_id=args.world if args.seed is None else f"seed:{args.seed}",
                 budget_s=args.budget,
                 acceptance=True,
             )
@@ -517,7 +526,8 @@ def main(argv=None):
                 return
         live = [x for x in specs if x["agent"] != "smoke"]
         if live:
-            validate_templates(base)
+            if any(s["world_id"] in WORLDS for s in live):
+                validate_templates(base)
 
             required = (
                 DEFAULTS["reserve_bytes"]

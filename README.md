@@ -30,10 +30,9 @@ The offline workspace includes a Python interpreter and C, C++, and Rust toolcha
 | Goal | What you need |
 | --- | --- |
 | Preview the study or run offline tests | Python 3.11 on Linux or macOS. Some tests depend on Linux or FFmpeg. |
-| Launch Minecraft and check the sandbox, recording, and checkpoints without a model | [Set up a Linux GPU host](benchmark/RUNTIME.md#prepare-a-linux-host) and generate the DEV42 development world locally with seed 42. |
-| Run a real agent, including a single unscored trial | The configured host, an [agent adapter](benchmark/gethere/adapters/README.md) with model access, and the complete [Eval Worlds v1 package](benchmark/RUNTIME.md#configure-model-trials). |
-
-The repository does not include the frozen world package. The model runner verifies all five starting saves, even for a single trial. Generating a world from a numeric seed alone cannot satisfy that check. DEV42 is reserved for engineering tests.
+| Test Minecraft, the sandbox, recording, and checkpoints without a model | [Prepare a Linux GPU host](benchmark/RUNTIME.md#prepare-a-linux-host). The runner creates the DEV42 test world on first use. |
+| Run an agent on your own seed | The configured host and [one adapter with model access](benchmark/gethere/adapters/README.md). The runner generates the world locally. |
+| Reproduce the reference study | The separate [Eval Worlds v1 package](benchmark/RUNTIME.md#frozen-worlds) with the five original saves. |
 
 ## Try the planner
 
@@ -42,12 +41,23 @@ From a checkout, use Python 3.11 on Linux or macOS. These commands use local fil
 ```sh
 cd benchmark
 python3 -B -m gethere plan --config configs/primary_v1.json
-python3 -B -m gethere run --agent codex --world S01 \
+python3 -B -m gethere run --agent codex --seed 1234 \
   --target minecraft:story/smelt_iron --budget 3h
 python3 -B -m unittest discover -s tests
 ```
 
-The plan should report `count: 180`, `hours_max: 540`, and `started: 0`. The second command previews a single unscored trial. The 540 hours are the maximum combined trial time before retries, with no assumption about parallelism.
+The plan should report `count: 180`, `hours_max: 540`, and `started: 0`. The second command previews a single trial without generating a world or contacting a model.
+
+## Run an agent on your own seed
+
+After [host and adapter setup](benchmark/RUNTIME.md#run-on-your-own-seed), run this from `benchmark/`. Replace `1234` with any signed 64-bit integer.
+
+```sh
+sudo python3 -B -m gethere --settings /etc/gethere/settings.json \
+  run --agent codex --seed 1234 --target minecraft:story/smelt_iron --budget 3h --execute
+```
+
+The runner creates a starting save once and uses a fresh copy for each attempt. Local trials receive a verdict, timings, recordings, and token reports. They stay separate from the primary study. The frozen saves are only needed for `--world S01` through `S05` and the reference batches.
 
 ## What a run records
 

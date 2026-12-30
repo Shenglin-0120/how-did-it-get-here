@@ -41,9 +41,6 @@ Use your authorized Minecraft installation. Review the [Minecraft EULA](https://
 DATA=/var/lib/gethere
 sudo install -d -m 0700 "$DATA"
 sudo python3 -B -m gethere.mc_downloader --version 26.4.1 --cache-dir "$DATA/mc_cache"
-sudo python3 -B -m gethere.seed_manager \
-  --launch-meta "$DATA/mc_cache/versions/26.4.1/launch_meta.json" \
-  --seed 42 --difficulty easy --out "$DATA/seeds/seed_42_easy"
 ```
 
 ### Check the game without a model
@@ -53,7 +50,7 @@ sudo python3 -B -m gethere --base "$DATA" smoke --budget 10s --with-resume
 sudo python3 -B -m gethere --base "$DATA" preflight --jobs 1
 ```
 
-Both commands use the disposable DEV42 world. The smoke adapter writes and executes a small counter program, reads a screenshot and restores a checkpoint. Expect two unscored timeouts with counter values 1 and 2. Preflight exercises motion, input, audio, recording and sandbox isolation. The live runner repeats preflight with the requested parallelism before model trials.
+Both commands use disposable copies of DEV42. The runner generates this development template on first use. The smoke adapter writes and executes a small counter program, reads a screenshot and restores a checkpoint. Expect two unscored timeouts with counter values 1 and 2. Preflight exercises motion, input, audio, recording and sandbox isolation. The live runner repeats preflight with the requested parallelism before model trials.
 
 The default CPU layout takes groups of four from the allowed logical CPUs, assigning three to each world and one to its sandbox. It reserves one to four additional CPUs for the controller and encoders. One default slot needs at least five logical CPUs, three need thirteen, and the runner supports up to five slots.
 
@@ -70,9 +67,27 @@ To override the layout, add a top-level `cpu` object to the same local settings 
 
 Use the same data directory and layout for concurrent processes sharing a host. Slot locks live in that directory. Pass `--settings FILE` before the subcommand, including for preflight. Each run records the actual CPU assignment in `driver/protocol.json`.
 
-## Configure model trials
+## Run on your own seed
 
-Model trials require the separate **GetHere Eval Worlds v1** package. The repository contains the expected manifest digest and trial definitions only. With the trusted package, put its release metadata, validator and supporting files in `release/`, then extract its saved templates under `frozen/`.
+Set up the [adapter](gethere/adapters/README.md) you want to use, including its trusted CLI container and login mount. Keep credentials and the local settings file outside the checkout. The first command previews the trial. The second runs the game and contacts the selected model.
+
+```sh
+DATA=/var/lib/gethere
+SETTINGS=/etc/gethere/settings.json
+python3 -B -m gethere run --agent codex --seed 1234 \
+  --target minecraft:story/smelt_iron --budget 3h
+sudo python3 -B -m gethere --base "$DATA" --settings "$SETTINGS" \
+  run --agent codex --seed 1234 --target minecraft:story/smelt_iron --budget 3h --execute
+```
+
+- Choose either `--seed` (signed 64-bit decimal, including zero and negatives) or `--world` (a frozen ID). The local route needs only the configured adapter and game cache. Skip the full-study `check` command for this route.
+- Before the trial clock starts, the runner tests performance on DEV42 and prepares the requested survival world. It uses Easy difficulty, respawn radius 0, and a fresh player. The agent receives the same one-sentence advancement prompt on both routes.
+- The host caches the unplayed save under `$DATA/seeds/custom/<seed>/`. Even `--seed 42` is separate from DEV42. The runner verifies the template before reuse and plays on a copy. If the cached files change, move the affected directory aside before regenerating it.
+- The result records a world ID such as `seed:1234` and a starting world digest. Read `phase` and `wall_ms` from `status.json`. Local trials have `group=acceptance` and `included=false`. A [continuation](#extend-a-trial) restores the saved attempt directly.
+
+## Frozen worlds
+
+Use the separate **GetHere Eval Worlds v1** package for `run --world S01` through `S05` and for batches. The repository contains the expected manifest digest and trial definitions only. With the trusted package, put its release metadata, validator and supporting files in `release/`, then extract its saved templates under `frozen/`.
 
 ```text
 $DATA/
@@ -85,7 +100,7 @@ $DATA/
 
 The runner checks the release and saved files before play. Generating new worlds with the same numeric seeds can produce different save bytes. Each measured attempt starts from a copy. Native world simulation can still diverge between runs.
 
-Set up a dedicated CLI container and login mounts as described in the [adapter guide](gethere/adapters/README.md). Keep the JSON settings file and all credentials outside the checkout. The following commands check the local setup and preview a batch.
+Set up all three built-in adapters for the reference study. The following commands check the full setup and preview a batch.
 
 ```sh
 SETTINGS=/etc/gethere/settings.json

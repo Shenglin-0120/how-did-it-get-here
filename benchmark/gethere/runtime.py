@@ -32,7 +32,9 @@ from .match_clock import (
 from .orchestrator import start_run, stop_run
 from .provenance import Workspace, sandbox_scope
 from .recording import DEFAULT_RECORDING, RECORDING_BYTES_PER_SECOND, Recorder
+from .seed_manager import MARKER, local_template, parse_seed
 from .usage import TokenMeter
+from .world_data import check_world
 
 ROOT = Path(__file__).resolve().parent.parent
 CANDIDATES = ROOT / "configs/candidate.json"
@@ -130,19 +132,12 @@ def validate_templates(base):
 def validate_play_world(base, world, wid):
     if wid == "DEV42":
         return
-    # Trusted release reader. This code is never mounted into a participant's container.
-    code = """from verify import nbt
-import json,sys
-from pathlib import Path
-p=Path(sys.argv[1])
-def d(n): return nbt(p/'data/minecraft'/(n+'.dat'))['data']
-lv=nbt(p/'level.dat')['Data']
-print(json.dumps([lv['Version']['Name'],lv['difficulty_settings']['difficulty'],d('game_rules')['minecraft:respawn_radius'],str(d('world_gen_settings')['seed'])]))"""
-    rel = base / "eval_worlds_v1/release"
-    v = json.loads(sp.check_output([sys.executable, "-B", "-c", code, str(world)], cwd=rel, timeout=8))
-    expected = next(s["seed"] for s in read(rel / "freeze.json")["worlds"] if s["id"] == wid)
-    if v != ["26.4.1", "easy", 0, expected]:
-        raise ValueError("Loaded world differs from protocol")
+    if wid in WORLDS:
+        manifest = read(base / "eval_worlds_v1/release/freeze.json")
+        expected = next(s["seed"] for s in manifest["worlds"] if s["id"] == wid)
+    else:
+        expected = custom_seed(wid)
+    check_world(world, expected)
 
 
 def cpu_layout(allowed, spec=None):
@@ -210,7 +205,7 @@ def preflight(base, slots, pairs):
         "--agent-mem",
         "4g",
         "--seed-dir",
-        str(base / "seeds/seed_42_easy"),
+        str(local_template(base)),
         "--slot-cpus",
         ";".join("|".join(pairs[i]) for i in slots),
         "--concurrency",
@@ -282,9 +277,22 @@ def verdict(trigger, report):
     return trigger
 
 
+def custom_seed(wid):
+    """A canonical ID carries the seed unchanged across traces and continuations."""
+    if not isinstance(wid, str) or not wid.startswith("seed:"):
+        raise ValueError("Expected a local seed ID")
+    seed = parse_seed(wid.removeprefix("seed:"))
+    if wid != f"seed:{seed}":
+        raise ValueError("Noncanonical seed ID")
+    return seed
+
+
 def validate_world(agent, wid):
-    if not ((agent == "smoke" and wid == "DEV42") or (agent != "smoke" and wid in WORLDS)):
-        raise ValueError("Use DEV42 for smoke, S01–S05 for model trials")
+    if agent == "smoke":
+        if wid != "DEV42":
+            raise ValueError("Smoke tests require DEV42")
+    elif wid not in WORLDS:
+        custom_seed(wid)
 
 
 def recording_complete(stats):
@@ -366,6 +374,7 @@ class Trial:
         self.agent = agent
         self.target = target
         self.prompt = target_prompt(target)
+        validate_world(agent, world_id)
         self.world_id = world_id
         self.slot = slot
         self.cpu_pair = cpu_pair
@@ -374,6 +383,8 @@ class Trial:
         if (acceptance or primary_sha256 is not None) and (agent == "smoke" or checkpoint):
             raise ValueError("A batch entry requires a fresh model trial")
         if primary_sha256 is not None:
+            if world_id not in WORLDS:
+                raise ValueError("Primary trials require a frozen world")
             if acceptance or not re.fullmatch(r"[0-9a-f]{64}", primary_sha256):
                 raise ValueError("Invalid primary plan fingerprint")
             group, prefix = "primary", "ev_"
@@ -425,7 +436,6 @@ class Trial:
         atomic(self.root / "status.json", self.status)
 
     def prepare(self):
-        validate_world(self.agent, self.world_id)
         self.root.mkdir(mode=0o700, parents=True, exist_ok=False)
         self.logs.mkdir(mode=0o700)
         self.stage.mkdir(mode=0o755, parents=True, exist_ok=False)
@@ -451,11 +461,14 @@ class Trial:
             self.seed = self.resume / "world"
             self.status.update(parent=m["attempt_id"], parent_sha256=self.cp_sha, resume_mode="fresh")
         elif self.agent == "smoke":
-            self.seed = self.base / "seeds/seed_42_easy"
-        else:
+            self.seed = local_template(self.base)
+        elif self.world_id in WORLDS:
             w = validate_templates(self.base)[self.world_id]
             self.seed = self.base / "eval_worlds_v1/frozen/templates" / self.world_id
             self.status.update(freeze_sha256=FREEZE, world_sha256=w["tree_sha256"])
+        else:
+            self.seed = local_template(self.base, custom_seed(self.world_id))
+            self.status.update(world_sha256=read(self.seed / MARKER)["sha256"])
         if not (self.seed / "level.dat").is_file():
             raise ValueError("Missing world")
         self.adapter = adapters.create_adapter(

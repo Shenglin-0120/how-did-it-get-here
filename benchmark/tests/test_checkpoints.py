@@ -9,7 +9,9 @@ import tempfile
 import unittest
 import zipfile
 from pathlib import Path
+from unittest.mock import Mock, patch
 
+from gethere import runtime
 from gethere.checkpoints import create_checkpoint, restore_checkpoint, verify_checkpoint
 from gethere.judge_d import JudgeState, parse_authoritative_save, workspace_digest
 from gethere.match_clock import MatchClock, mono_ns
@@ -69,6 +71,40 @@ class TestCheckpoints(unittest.TestCase):
 
     def export(self):
         return create_checkpoint(self.src, self.checkpoint, metadata={})
+
+    def test_custom_seed_continuation_uses_saved_world_without_templates(self):
+        status = {
+            "trial_id": "local-trial",
+            "world_id": "seed:-123",
+            "agent": "codex",
+            "model": "fixture",
+            "phase": "TIMEOUT",
+        }
+        write(self.src / "status.json", status)
+        manifest = self.export()
+        status["checkpoint_sha256"] = (self.checkpoint / "manifest.sha256").read_text().strip()
+        write(self.src / "status.json", status)
+
+        adapter = Mock(model=status["model"])
+        with (
+            patch.object(runtime, "environment", return_value={}),
+            patch.object(runtime.adapters, "create_adapter", return_value=adapter),
+            patch.object(runtime, "validate_templates", side_effect=AssertionError("frozen worlds")),
+            patch.object(subprocess, "Popen", side_effect=AssertionError("external process")),
+        ):
+            spec = runtime.resume_spec(self.checkpoint, 7200)
+            self.assertEqual(spec["world_id"], "seed:-123")
+            trial = runtime.Trial(self.tmp, **spec)
+            trial.prepare()
+
+        self.assertEqual(trial.status["group"], "continuation")
+        self.assertFalse(trial.status["included"])
+        self.assertEqual(trial.status["offset_ms"], self.info["wall_ms"])
+        self.assertEqual(trial.seed, trial.root / "resume/world")
+        self.assertEqual(runtime.read(trial.seed / self.advances), self.progress)
+        self.assertEqual(runtime.read(trial.resume / "baseline.json"), manifest["baseline"])
+        self.assertEqual((trial.root / "agent_workspace/scripts/mine").read_bytes(), b"print(1)")
+        adapter.restore.assert_called_once_with({"mode": "fresh", "native_session": False})
 
     def test_historical_export_roundtrip_including_workspace_and_client(self):
         write(
